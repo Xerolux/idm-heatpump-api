@@ -262,6 +262,22 @@ asyncio.run(main())
 
 Web errors are raised as subclasses of `IdmWebError` (e.g. `IdmWebConnectionError`, `IdmWebAuthenticationError`/`IdmWebPinRejectedError`, `IdmWebCsrfError`, `IdmWebProtocolError`/`IdmWebWebSocketError`/`IdmWebResponseError`, `IdmWebTimeoutError`, `IdmWebDependencyError`). Short legacy aliases (`AuthenticationError`, `ConnectionError`, `TimeoutError`, `CsrfError`, `WebSocketError`, `ProtocolError`, `PinRejectedError`) remain available but the `IdmWeb*` names are preferred. The recommended web scan interval is `RECOMMENDED_WEB_SCAN_INTERVAL` (30 s).
 
+## Navigator 10 SD-Card Raw Logs
+
+The Navigator 10 logs every 16 seconds to its SD card (`log/raw/<controller>/<YYMMDD>.mal`). The optional `idm_heatpump.sdlog` module decodes those files offline and read-only — no controller connection is needed:
+
+```python
+from pathlib import Path
+from idm_heatpump.sdlog import parse_raw_logs
+
+days = parse_raw_logs({p.name: p.read_bytes() for p in Path("log/raw/m123456").glob("*.mal")})
+for day in days:
+    outdoor = [s.value for s in day.samples if s.channel_id >> 5 == 1]  # channel 1 = T_A
+    print(day.name, day.start, day.end, len(outdoor), day.issues)
+```
+
+`python -m idm_heatpump.sdlog log/raw/m123456 --csv out/` writes one CSV table per day; `--channels <channels.json>` names the columns after the controller's own aliases. The timestamps follow the controller clock, which is corrected in jumps, so calibrate against a known event before comparing with other history. See [Navigator Protocol Analysis](docs/Navigator-Protocol-Analysis.md#sd-card-raw-logs-navigator-10) for the format, its evidence and its open points.
+
 ## Public API
 
 Supported consumers should import from the package root:

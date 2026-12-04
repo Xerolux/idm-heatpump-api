@@ -22,6 +22,14 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.19.0] - Unreleased
+
+The controller's own 16-second history from the Navigator 10 SD card is now readable offline.
+
+### Added
+
+- `idm_heatpump.sdlog`: a read-only decoder for the raw daily logs under `log/raw/<controller>/<YYMMDD>.mal`. `parse_raw_logs()` decodes day files in order, `learn_channel_widths()` bootstraps the per-id value widths from the full dumps of a card, `decode_value()` turns one record into a number, `day_to_csv()` renders a forward-filled table and `load_channel_names()` reads the controller's `channels.json` for column names. `python -m idm_heatpump.sdlog <path> [--csv DIR]` does the same from the command line and never writes to the card's content beyond the chosen CSV directory. The format was reverse-engineered from one card (firmware `NAV10_20.24-880`, 327 day files, 67.2 million records, every file decoded end to end) and is not documented by IDM; other firmware may log other channels or codes. `RawLogDay.issues` reports a file the decoder could not finish, a controller clock that runs backwards and widths it had to learn mid-file.
+
 ## [2.18.0] - 2026-11-27
 
 The Navigator 10 web supplement now carries the differential-temperature control block and three previously unmapped hydraulic outputs, so consumers can visualize the plant's hydraulics without new requests.
