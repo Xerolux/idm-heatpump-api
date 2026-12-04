@@ -444,6 +444,12 @@
       "hass_integration_version": "0.28.8",
       "status": "api-prepared",
       "notes": "Differential-temperature control block in system/overview and the M71/M88/M61 setting rows for Navigator 10 hydraulic visualization (issue #750). The integration suite passed locally against the built wheel: 3765 tests, 98.36% coverage, config_flow at 100%, strict mypy and the real-Home-Assistant smoke tests."
+    },
+    {
+      "api_version": "2.19.0",
+      "hass_integration_version": "pending",
+      "status": "pending",
+      "notes": "Navigator 10 SD-card raw log decoder (idm_heatpump.sdlog) and the read-only history reads read_graph(), read_graph_catalog() and read_statistic_series(). Verified live on one Navigator 10 (firmware T_NAV10_20.24-1580, December 2026). No integration release pins this version yet."
     }
   ]
 }
