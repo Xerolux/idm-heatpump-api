@@ -201,7 +201,7 @@ See [`docs/Navigator-Protocol-Analysis.md`](docs/Navigator-Protocol-Analysis.md)
 
 Two transports are supported:
 
-- **Navigator 10** — local WebSocket on port `61220` via `IdmNavigator10WebClient` (created through `create_optional_navigator10_web_client()`). Supports `read_data()`, `read_statistics()`, `read_notifications()`, and `read_home_detail()`.
+- **Navigator 10** — local WebSocket on port `61220` via `IdmNavigator10WebClient` (created through `create_optional_navigator10_web_client()`). Supports `read_data()`, `read_statistics()`, `read_notifications()`, `read_home_detail()`, the logged history (`read_graph()`, up to 1,000,000 seconds back as a decimated excerpt) and the dated statistic series (`read_statistic_series()`).
 - **Navigator 2.0** — local HTTP with CSRF token handling via `IdmNavigator20WebClient` (created through `create_optional_navigator20_web_client()`). Supports `read_data()`, `read_extra_data()`, and `capabilities()`.
 
 `read_home_detail()` (Navigator 10 only) reads the home screen the same way the
