@@ -201,7 +201,7 @@ See [`docs/Navigator-Protocol-Analysis.md`](docs/Navigator-Protocol-Analysis.md)
 
 Two transports are supported:
 
-- **Navigator 10** — local WebSocket on port `61220` via `IdmNavigator10WebClient` (created through `create_optional_navigator10_web_client()`). Supports `read_data()`, `read_statistics()`, `read_notifications()`, and `read_home_detail()`.
+- **Navigator 10** — local WebSocket on port `61220` via `IdmNavigator10WebClient` (created through `create_optional_navigator10_web_client()`). Supports `read_data()`, `read_statistics()`, `read_notifications()`, `read_home_detail()`, the logged history (`read_graph()`, up to 1,000,000 seconds back as a decimated excerpt) and the dated statistic series (`read_statistic_series()`).
 - **Navigator 2.0** — local HTTP with CSRF token handling via `IdmNavigator20WebClient` (created through `create_optional_navigator20_web_client()`). Supports `read_data()`, `read_extra_data()`, and `capabilities()`.
 
 `read_home_detail()` (Navigator 10 only) reads the home screen the same way the
@@ -261,6 +261,22 @@ asyncio.run(main())
 ```
 
 Web errors are raised as subclasses of `IdmWebError` (e.g. `IdmWebConnectionError`, `IdmWebAuthenticationError`/`IdmWebPinRejectedError`, `IdmWebCsrfError`, `IdmWebProtocolError`/`IdmWebWebSocketError`/`IdmWebResponseError`, `IdmWebTimeoutError`, `IdmWebDependencyError`). Short legacy aliases (`AuthenticationError`, `ConnectionError`, `TimeoutError`, `CsrfError`, `WebSocketError`, `ProtocolError`, `PinRejectedError`) remain available but the `IdmWeb*` names are preferred. The recommended web scan interval is `RECOMMENDED_WEB_SCAN_INTERVAL` (30 s).
+
+## Navigator 10 SD-Card Raw Logs
+
+The Navigator 10 logs every 16 seconds to its SD card (`log/raw/<controller>/<YYMMDD>.mal`). The optional `idm_heatpump.sdlog` module decodes those files offline and read-only — no controller connection is needed:
+
+```python
+from pathlib import Path
+from idm_heatpump.sdlog import parse_raw_logs
+
+days = parse_raw_logs({p.name: p.read_bytes() for p in Path("log/raw/m123456").glob("*.mal")})
+for day in days:
+    outdoor = [s.value for s in day.samples if s.channel_id >> 5 == 1]  # channel 1 = T_A
+    print(day.name, day.start, day.end, len(outdoor), day.issues)
+```
+
+`python -m idm_heatpump.sdlog log/raw/m123456 --csv out/` writes one CSV table per day; `--channels <channels.json>` names the columns after the controller's own aliases. The timestamps follow the controller clock, which is corrected in jumps, so calibrate against a known event before comparing with other history. See [Navigator Protocol Analysis](docs/Navigator-Protocol-Analysis.md#sd-card-raw-logs-navigator-10) for the format, its evidence and its open points.
 
 ## Public API
 

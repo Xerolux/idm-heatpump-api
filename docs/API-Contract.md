@@ -53,6 +53,24 @@ only. The `statistic/detail` selectors are exported as
 frame by frame on a live controller; `read_statistics()` keeps its generic
 `(statistic_type, period_type, prefix)` signature.
 
+### Navigator 10 logged history and statistic series
+
+`read_graph()` returns an `IdmWebGraph` from the `graph/detail` frame: the window
+always ends at the controller's now, `from_secs` is its length and is capped at
+`NAVIGATOR10_GRAPH_MAX_FROM_SECONDS` (1,000,000 seconds, about 11.6 days — the
+controller serves the same shortened window for anything longer, so a longer
+request raises `ValueError` instead of returning a misleading `time_from`). The
+controller decimates the window to roughly 100-120 points per channel; `step_secs`
+made no visible difference live. Points are keyed by controller-clock seconds
+since 2000-01-01, the epoch of the SD-card raw log. `read_graph_catalog()` returns
+the `graph/traverse` catalog: `IdmWebGraphCatalogChannel.id` is the raw-log
+channel number (ids from 10000 on are virtual graph channels), `bm` the
+`B…`/`M…` web sensor code where one exists. `read_statistic_series()` returns
+dated rows oldest first and raises `IdmWebResponseError` carrying the
+controller's note for a statistic type the firmware does not serve. All three
+were verified live on one controller (jsonVersion 11, firmware
+`T_NAV10_20.24-1580`, 2026-12-04) and are strictly read-only.
+
 ### Navigator 10 complete-plant system overview
 
 `IdmNavigator10WebClient.read_system_overview()` returns an

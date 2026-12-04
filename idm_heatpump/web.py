@@ -93,6 +93,24 @@ _NAVIGATOR10_STATISTIC_REQUEST = {
     "data": {"statisticType": 0, "periodType": 7, "statisticSubType": None},
 }
 
+# Graph history and catalog reads of the SPA's graph page (controller
+# `graph`, capture-confirmed on a live Navigator 10, jsonVersion 11, firmware
+# T_NAV10_20.24-1580, 2026-12-04). `graph/detail` takes `{id, fromSecs,
+# stepSecs}`: the window always ends at the controller's now, `fromSecs` is its
+# length. The controller serves at most 1,000,000 seconds of history however
+# long a window is asked for, decimated to roughly 100-120 points per channel.
+NAVIGATOR10_GRAPH_DEFAULT_ID = 1
+NAVIGATOR10_GRAPH_MAX_FROM_SECONDS = 1_000_000
+
+_NAVIGATOR10_GRAPH_DETAIL_REQUEST = {
+    "controller": "graph",
+    "command": "detail",
+}
+_NAVIGATOR10_GRAPH_TRAVERSE_REQUEST = {
+    "controller": "graph",
+    "command": "traverse",
+}
+
 _NAVIGATOR10_NOTIFICATION_REQUEST = {
     "controller": "notification",
     "command": "overview",
@@ -184,7 +202,8 @@ _NAVIGATOR10_SYSTEM_OVERVIEW_REQUEST = {
 # heating element, 5 energy flow, 6 heat quantities (heating / DHW). Type 1
 # was reported by the web UI analysis but the controller answers "not
 # available" on this firmware. ``periodType`` selects the aggregation: 0 the
-# daily history rows, 1 today plus the key dictionary, 7 lifetime totals.
+# daily history rows, 1 today plus the key dictionary, 3 weekly history
+# rows, 7 lifetime totals.
 NAVIGATOR10_STATISTIC_RUNTIME_HEATPUMP = 0
 NAVIGATOR10_STATISTIC_RUNTIME_BIVALENCE = 2
 NAVIGATOR10_STATISTIC_EMHP = 3
@@ -193,6 +212,7 @@ NAVIGATOR10_STATISTIC_ENERGY_FLOW = 5
 NAVIGATOR10_STATISTIC_HEAT_QUANTITIES = 6
 NAVIGATOR10_STATISTIC_PERIOD_DAILY = 0
 NAVIGATOR10_STATISTIC_PERIOD_TODAY = 1
+NAVIGATOR10_STATISTIC_PERIOD_WEEKLY = 3
 NAVIGATOR10_STATISTIC_PERIOD_TOTAL = 7
 
 
@@ -2121,6 +2141,308 @@ def parse_navigator_energyflow_response(
     )
 
 
+@dataclass(frozen=True)
+class IdmWebGraphPoint:
+    """One history point of a graph channel.
+
+    ``time`` is the controller-clock seconds since 2000-01-01, the same
+    epoch as the SD-card raw log.
+    """
+
+    time: int
+    value: float
+
+
+@dataclass(frozen=True)
+class IdmWebGraphChannel:
+    """One channel of a Navigator 10 graph history frame."""
+
+    id: int
+    name: str
+    type: str
+    unit: str
+    bm: str
+    group: str
+    original_name: str | None = None
+    points: tuple[IdmWebGraphPoint, ...] = ()
+
+
+@dataclass(frozen=True)
+class IdmWebGraph:
+    """Read-only Navigator 10 graph history (graph/overview or graph/detail).
+
+    The window ends at the controller's now and is at most
+    ``NAVIGATOR10_GRAPH_MAX_FROM_SECONDS`` long; the controller decimates it
+    to roughly 100-120 points per channel, so this is an excerpt of the
+    16-second raw log, not the log itself.
+    """
+
+    name: str
+    time_from: int | None
+    time_to: int | None
+    channels: tuple[IdmWebGraphChannel, ...]
+    graphs: tuple[tuple[int, str], ...] = ()
+    raw_response: str | None = None
+
+
+@dataclass(frozen=True)
+class IdmWebGraphCatalogChannel:
+    """One channel of the graph/traverse catalog.
+
+    ``bm`` is the `B…`/`M…` web sensor code where one exists; ``id`` is the
+    raw-log channel number (ids from 10000 on are virtual graph channels).
+    """
+
+    id: int
+    name: str
+    type: str
+    unit: str
+    bm: str
+    group: str
+
+
+def _graph_channel_info(channel: object) -> tuple[str, str, str, str, str] | None:
+    """Read name, type, unit, code and group from a channel's ``info`` block.
+
+    A graph frame nests them under ``info``; the traverse catalog lists them
+    flat on the channel itself.
+    """
+    if not isinstance(channel, dict):
+        return None
+    info = channel.get("info")
+    if not isinstance(info, dict):
+        info = channel
+    parts: list[str] = []
+    for key in ("name", "type", "unit", "bm"):
+        value = info.get(key)
+        parts.append(value if isinstance(value, str) else "")
+    group = info.get("group")
+    parts.append(str(group) if isinstance(group, int) else "")
+    return parts[0], parts[1], parts[2], parts[3], parts[4]
+
+
+def _graph_points(channel: dict[str, Any]) -> tuple[IdmWebGraphPoint, ...]:
+    data = channel.get("data")
+    if not isinstance(data, dict):
+        return ()
+    points: list[tuple[int, float]] = []
+    for key, value in data.items():
+        # the controller keys the points by the decimal time word
+        try:
+            stamp = int(str(key))
+        except ValueError:
+            continue
+        number = _optional_float(value)
+        if number is None:
+            continue
+        points.append((stamp, number))
+    points.sort()
+    return tuple(IdmWebGraphPoint(time=stamp, value=number) for stamp, number in points)
+
+
+def _parse_graph_frame(
+    graph: dict[str, Any],
+    raw_response: str,
+    *,
+    include_raw: bool,
+) -> IdmWebGraph:
+    channels: list[IdmWebGraphChannel] = []
+    raw_channels = graph.get("channels")
+    for channel in raw_channels if isinstance(raw_channels, list) else []:
+        if not isinstance(channel, dict):
+            continue
+        channel_id = _optional_int(channel.get("id"))
+        info = _graph_channel_info(channel)
+        if channel_id is None or info is None:
+            continue
+        original = channel.get("originalName")
+        channels.append(
+            IdmWebGraphChannel(
+                id=channel_id,
+                name=info[0],
+                type=info[1],
+                unit=info[2],
+                bm=info[3],
+                group=info[4],
+                original_name=original if isinstance(original, str) else None,
+                points=_graph_points(channel),
+            )
+        )
+    graphs: list[tuple[int, str]] = []
+    raw_graphs = graph.get("graphs")
+    for entry in raw_graphs if isinstance(raw_graphs, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        entry_id = _optional_int(entry.get("id"))
+        name = entry.get("name")
+        if entry_id is not None and isinstance(name, str):
+            graphs.append((entry_id, name))
+    navigation = graph.get("navigation")
+    time_from = _optional_int(navigation.get("from")) if isinstance(navigation, dict) else None
+    time_to = _optional_int(navigation.get("to")) if isinstance(navigation, dict) else None
+    name = graph.get("name")
+    return IdmWebGraph(
+        name=name if isinstance(name, str) else "",
+        time_from=time_from,
+        time_to=time_to,
+        channels=tuple(channels),
+        graphs=tuple(graphs),
+        raw_response=raw_response if include_raw else None,
+    )
+
+
+def parse_navigator_graph_response(
+    raw_response: str,
+    *,
+    include_raw: bool = False,
+) -> IdmWebGraph:
+    """Parse a Navigator 10 graph/overview or graph/detail response."""
+    try:
+        payload = json.loads(raw_response)
+    except json.JSONDecodeError as exc:
+        raise IdmWebResponseError("Navigator 10 graph response is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise IdmWebResponseError("Navigator 10 graph response is not a JSON object")
+    graph = payload.get("graphDetail")
+    if not isinstance(graph, dict):
+        graph = payload.get("graph")
+    if not isinstance(graph, dict):
+        raise IdmWebResponseError("Navigator 10 response does not contain a graph object")
+    return _parse_graph_frame(graph, raw_response, include_raw=include_raw)
+
+
+def parse_navigator_graph_traverse_response(
+    raw_response: str,
+) -> tuple[IdmWebGraphCatalogChannel, ...]:
+    """Parse a Navigator 10 graph/traverse response (the channel catalog)."""
+    try:
+        payload = json.loads(raw_response)
+    except json.JSONDecodeError as exc:
+        raise IdmWebResponseError("Navigator 10 graph traverse response is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise IdmWebResponseError("Navigator 10 graph traverse response is not a JSON object")
+    traverse = payload.get("graphTraverse")
+    groups = traverse.get("group") if isinstance(traverse, dict) else None
+    if not isinstance(groups, list):
+        raise IdmWebResponseError(
+            "Navigator 10 response does not contain a graphTraverse group list"
+        )
+    channels: list[IdmWebGraphCatalogChannel] = []
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        group_name = group.get("name")
+        members = group.get("channels")
+        for channel in members if isinstance(members, list) else []:
+            info = _graph_channel_info(channel)
+            channel_id = _optional_int(channel.get("id")) if isinstance(channel, dict) else None
+            if info is None or channel_id is None:
+                continue
+            channels.append(
+                IdmWebGraphCatalogChannel(
+                    id=channel_id,
+                    name=info[0],
+                    type=info[1],
+                    unit=info[2],
+                    bm=info[3],
+                    group=group_name if isinstance(group_name, str) else "",
+                )
+            )
+    return tuple(channels)
+
+
+@dataclass(frozen=True)
+class IdmWebStatisticRow:
+    """One dated row of a statistic history series."""
+
+    date: str
+    values: dict[str, float]
+
+
+@dataclass(frozen=True)
+class IdmWebStatisticSeries:
+    """Read-only Navigator 10 statistic history series (statistic/detail).
+
+    ``rows`` holds the dated ``daily`` or ``weekly`` rows, oldest first; the
+    controller answers 31 daily rows and weekly rows back to the first week
+    it recorded. ``type_dict`` maps each value key to the controller's label
+    key (``N2_HEATING`` …). Only flat numeric keys become values: the nested
+    energy-flow block yields rows without values.
+    """
+
+    name: str | None
+    statistic_type: int | None
+    period_type: int
+    rows: tuple[IdmWebStatisticRow, ...]
+    type_dict: dict[str, str]
+    raw_response: str | None = None
+
+
+def parse_navigator_statistic_series_response(
+    raw_response: str,
+    *,
+    period_type: int,
+    include_raw: bool = False,
+) -> IdmWebStatisticSeries:
+    """Parse a Navigator 10 statistic/detail response into dated rows.
+
+    A frame that carries only a danger note (unknown statistic type, no
+    data) raises :class:`IdmWebResponseError` carrying the controller's text.
+    """
+    try:
+        payload = json.loads(raw_response)
+    except json.JSONDecodeError as exc:
+        raise IdmWebResponseError("Navigator 10 statistic response is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise IdmWebResponseError("Navigator 10 statistic response is not a JSON object")
+    detail = payload.get("statisticDetail")
+    if not isinstance(detail, dict):
+        raise IdmWebResponseError("Navigator 10 response does not contain statisticDetail")
+    data = detail.get("data")
+    if not isinstance(data, dict):
+        note = detail.get("note")
+        text = note.get("text") if isinstance(note, dict) else None
+        raise IdmWebResponseError(
+            f"Navigator 10 statistic detail has no data: {text if isinstance(text, str) else 'unknown reason'}"
+        )
+    rows: list[IdmWebStatisticRow] = []
+    for period_key in ("daily", "weekly"):
+        raw_rows = data.get(period_key)
+        if not isinstance(raw_rows, list):
+            continue
+        for raw_row in raw_rows:
+            if not isinstance(raw_row, dict):
+                continue
+            date = raw_row.get("date")
+            if not isinstance(date, str):
+                continue
+            values: dict[str, float] = {}
+            for key, value in raw_row.items():
+                if key in {"date", "idx"}:
+                    continue
+                number = _optional_float(value)
+                if number is not None:
+                    values[key] = number
+            rows.append(IdmWebStatisticRow(date=date, values=values))
+        rows.sort(key=lambda row: row.date)
+        break
+    type_dict: dict[str, str] = {}
+    raw_type_dict = data.get("typeDict")
+    if isinstance(raw_type_dict, dict):
+        for key, value in raw_type_dict.items():
+            if isinstance(key, str) and isinstance(value, str):
+                type_dict[key] = value
+    name = detail.get("name")
+    return IdmWebStatisticSeries(
+        name=name if isinstance(name, str) else None,
+        statistic_type=_optional_int(detail.get("type")),
+        period_type=period_type,
+        rows=tuple(rows),
+        type_dict=type_dict,
+        raw_response=raw_response if include_raw else None,
+    )
+
+
 @dataclass
 class IdmWebSystemCircuit:
     """One heating circuit as listed by the ``system/overview`` frame.
@@ -2580,6 +2902,81 @@ class IdmNavigator10WebClient:
         )
         self._last_success_monotonic = time.monotonic()
         return data
+
+    async def read_graph(
+        self,
+        *,
+        graph_id: int = NAVIGATOR10_GRAPH_DEFAULT_ID,
+        from_secs: int = 60 * 60 * 2,
+        step_secs: int = 0,
+        include_raw: bool = False,
+    ) -> IdmWebGraph:
+        """Read the Navigator 10 graph history of one graph (graph/detail).
+
+        The window ends at the controller's now and is ``from_secs`` long, at
+        most :data:`NAVIGATOR10_GRAPH_MAX_FROM_SECONDS`; a longer request
+        raises ``ValueError`` because the controller would silently answer
+        the same shortened window. The controller decimates the window to
+        roughly 100-120 points per channel, so the result is an excerpt of the
+        16-second raw log. Read-only like every client method.
+        """
+        if (
+            isinstance(from_secs, bool)
+            or not isinstance(from_secs, int)
+            or not 0 < from_secs <= NAVIGATOR10_GRAPH_MAX_FROM_SECONDS
+        ):
+            raise ValueError(
+                f"from_secs must be an integer in 1..{NAVIGATOR10_GRAPH_MAX_FROM_SECONDS}"
+            )
+        if isinstance(step_secs, bool) or not isinstance(step_secs, int) or step_secs < 0:
+            raise ValueError("step_secs must be a non-negative integer")
+        await self.connect()
+        request: dict[str, Any] = dict(_NAVIGATOR10_GRAPH_DETAIL_REQUEST)
+        request["data"] = {"id": graph_id, "fromSecs": from_secs, "stepSecs": step_secs}
+        raw = await self._send_json_and_receive_text(request)
+        graph = parse_navigator_graph_response(raw, include_raw=include_raw)
+        self._last_success_monotonic = time.monotonic()
+        return graph
+
+    async def read_graph_catalog(self) -> tuple[IdmWebGraphCatalogChannel, ...]:
+        """Read the Navigator 10 graph channel catalog (graph/traverse).
+
+        Lists every channel the graph page can plot with its raw-log channel
+        number, name, chart type, unit and `B…`/`M…` web sensor code where
+        one exists. Read-only like every client method.
+        """
+        await self.connect()
+        raw = await self._send_json_and_receive_text(_NAVIGATOR10_GRAPH_TRAVERSE_REQUEST)
+        catalog = parse_navigator_graph_traverse_response(raw)
+        self._last_success_monotonic = time.monotonic()
+        return catalog
+
+    async def read_statistic_series(
+        self,
+        statistic_type: int,
+        period_type: int = NAVIGATOR10_STATISTIC_PERIOD_DAILY,
+        *,
+        include_raw: bool = False,
+    ) -> IdmWebStatisticSeries:
+        """Read a Navigator 10 statistic history series (statistic/detail).
+
+        Returns the dated daily or weekly rows oldest first. A statistic type
+        the firmware does not serve raises :class:`IdmWebResponseError`.
+        Read-only like every client method.
+        """
+        await self.connect()
+        request = dict(_NAVIGATOR10_STATISTIC_REQUEST)
+        request["data"] = {
+            "statisticType": statistic_type,
+            "periodType": period_type,
+            "statisticSubType": None,
+        }
+        raw = await self._send_json_and_receive_text(request)
+        series = parse_navigator_statistic_series_response(
+            raw, period_type=period_type, include_raw=include_raw
+        )
+        self._last_success_monotonic = time.monotonic()
+        return series
 
     async def read_notifications(self, *, include_raw: bool = False) -> IdmWebNotifications:
         await self.connect()

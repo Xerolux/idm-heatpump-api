@@ -103,6 +103,40 @@ are not sufficient to implement a stable cloud client and contain sensitive
 account/plant data. The library and Home Assistant integration intentionally do
 not implement that cloud path.
 
+## SD-card raw logs (Navigator 10)
+
+The daily files under `log/raw/<controller>/` are the controller's own logger,
+sampled every 16 seconds. `idm_heatpump.sdlog` decodes them. The format was
+reverse-engineered from one card (327 consecutive days, firmware
+`NAV10_20.24-880`, 67.2 million records in 1.80 million blocks, every file
+decoded end to end); iDM does not document it and other firmware may differ.
+
+- **Segments.** A file is a chain of 8 KiB segments, each starting with the
+  header `01 0A 00`. Unused space is `0xFF`; the last 512 bytes hold a `u16`
+  table that is not a usable block directory.
+- **Blocks.** A `u32` little-endian timestamp (seconds since 2000-01-01,
+  controller clock) followed by records. The first block of a segment is a full
+  dump of all channels (about 260 records, sorted by id with a short unsorted
+  tail); every later block carries only the channels that changed.
+- **Records.** `[channel id u16 LE][value]`, the value 1, 2 or 4 bytes with no
+  length field, so the width is learned from the full dumps.
+- **Channel id** = `channel number << 5 | format code`. Codes seen with
+  4-byte floats: 1, 3, 5, 7, 9, 17, 19, 24; with one byte: 2, 4, 6, 18; with a
+  signed 16-bit integer: 11. One exception exists (channel 11, code 7, two
+  bytes), which is why the code orders the search and does not fix the width.
+  Many `int16` channels are scaled, temperatures in hundredths of a kelvin.
+- **Channel set.** The logged set can change inside one day: seven ids occurred
+  in exactly three segments of one file between two ordinary segments.
+- **Names.** Channel numbers and aliases come from the controller's
+  `channels.json` (`load_channel_names()`), which names only part of the
+  logged channels and is plant-specific. There is no arithmetic link between
+  log channel numbers and the `B…` web sensor codes.
+
+Open: the absolute clock offset (the controller clock jumps after resets and
+the day files roll at about 23:50 controller time), the meaning of the roughly
+250 unnamed channels, and the encrypted `update/backup/*.iup` packages, whose
+key lives on the controller.
+
 ## Not implemented by design
 
 The following remain outside the read-only scope:

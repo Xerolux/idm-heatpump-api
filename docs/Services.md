@@ -181,6 +181,9 @@ Both web clients are **read-only** and require a configured local network PIN.
 | `async read_data(setting_ids=DEFAULT_NAVIGATOR10_SETTING_IDS, *, include_raw=False) -> IdmWebData` | Read the configured values. |
 | `async read_statistics(statistic_type, period_type, prefix, *, include_raw=False) -> IdmWebData` | Read a statistics block. |
 | `async read_notifications(*, include_raw=False) -> IdmWebNotifications` | Read active controller notifications (Navigator 10 only). |
+| `async read_graph(*, graph_id=NAVIGATOR10_GRAPH_DEFAULT_ID, from_secs=7200, step_secs=0, include_raw=False) -> IdmWebGraph` | Read the logged history of one graph: a window ending now, at most `NAVIGATOR10_GRAPH_MAX_FROM_SECONDS` long, decimated to roughly 100-120 points per channel (an excerpt of the 16-second log). |
+| `async read_graph_catalog() -> tuple[IdmWebGraphCatalogChannel, ...]` | Read the graph channel catalog with raw-log channel number, name, chart type, unit and web sensor code. |
+| `async read_statistic_series(statistic_type, period_type=NAVIGATOR10_STATISTIC_PERIOD_DAILY, *, include_raw=False) -> IdmWebStatisticSeries` | Read the dated daily or weekly statistic rows, oldest first. |
 | `get_cached_data() -> IdmWebData \| None` | Last successful `read_data()` result, if any. |
 | `diagnostics() -> IdmWebDiagnostics` | Web-client diagnostics snapshot. |
 

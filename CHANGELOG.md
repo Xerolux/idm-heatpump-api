@@ -22,6 +22,16 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.19.0] - 2026-12-04
+
+The controller's own 16-second history from the Navigator 10 SD card is now readable offline, and the Navigator 10 web client can read the logged history and the statistic history series without the card.
+
+### Added
+
+- `idm_heatpump.sdlog`: a read-only decoder for the raw daily logs under `log/raw/<controller>/<YYMMDD>.mal`. `parse_raw_logs()` decodes day files in order, `learn_channel_widths()` bootstraps the per-id value widths from the full dumps of a card, `decode_value()` turns one record into a number, `day_to_csv()` renders a forward-filled table and `load_channel_names()` reads the controller's `channels.json` for column names. `python -m idm_heatpump.sdlog <path> [--csv DIR]` does the same from the command line and never writes to the card's content beyond the chosen CSV directory. The format was reverse-engineered from one card (firmware `NAV10_20.24-880`, 327 day files, 67.2 million records, every file decoded end to end) and is not documented by IDM; other firmware may log other channels or codes. `RawLogDay.issues` reports a file the decoder could not finish, a controller clock that runs backwards and widths it had to learn mid-file.
+- `IdmNavigator10WebClient.read_graph()` reads the graph page's history (`graph/detail`) as an `IdmWebGraph`: one `IdmWebGraphChannel` per channel with `IdmWebGraphPoint` rows keyed by controller-clock seconds. The window ends at the controller's now and is `from_secs` long, at most `NAVIGATOR10_GRAPH_MAX_FROM_SECONDS` (1,000,000, about 11.6 days — a longer request raises `ValueError`); the controller decimates it to roughly 100-120 points per channel, so it is an excerpt of the 16-second log, not the log itself. `read_graph_catalog()` returns the `graph/traverse` channel catalog (39 channels on the reference plant) with name, chart type, unit and the `B…`/`M…` web sensor code where one exists — the link between raw-log channel numbers and web sensor codes. Both answer at userlevel 0 with only the web PIN. Verified live on one controller (firmware `T_NAV10_20.24-1580`, 2026-12-04).
+- `read_statistic_series()` returns an `IdmWebStatisticSeries` of dated `IdmWebStatisticRow`s from `statistic/detail` (31 daily rows, weekly rows back to the first recorded week) with the controller's key dictionary; `NAVIGATOR10_STATISTIC_PERIOD_WEEKLY` names the weekly period. Only flat numeric keys become values; the nested energy-flow block yields rows without values. A statistic type the firmware does not serve raises `IdmWebResponseError` with the controller's note.
+
 ## [2.18.0] - 2026-11-27
 
 The Navigator 10 web supplement now carries the differential-temperature control block and three previously unmapped hydraulic outputs, so consumers can visualize the plant's hydraulics without new requests.
