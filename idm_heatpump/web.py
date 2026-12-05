@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import re
+import struct
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -1352,6 +1353,27 @@ def _optional_float(value: object) -> float | None:
     return None
 
 
+def _float32_value(value: float) -> float:
+    """Return the shortest decimal that is the same 32-bit float as ``value``.
+
+    The controller's history frames carry 32-bit floats written out in full,
+    so a value arrives as ``95.96000000000001`` or ``0.35000000000000003``.
+    Rounding to the first decimal that maps back onto the same 32-bit pattern
+    removes only that binary remainder and keeps every real digit.
+    """
+    if not math.isfinite(value):
+        return value
+    try:
+        pattern = struct.pack("<f", value)
+    except OverflowError:  # beyond the 32-bit range the controller cannot send
+        return value
+    for decimals in range(1, 10):
+        candidate = round(value, decimals)
+        if struct.pack("<f", candidate) == pattern:
+            return candidate
+    return value
+
+
 def parse_navigator_status_response(
     raw_response: str,
     *,
@@ -2235,7 +2257,7 @@ def _graph_points(channel: dict[str, Any]) -> tuple[IdmWebGraphPoint, ...]:
         number = _optional_float(value)
         if number is None:
             continue
-        points.append((stamp, number))
+        points.append((stamp, _float32_value(number)))
     points.sort()
     return tuple(IdmWebGraphPoint(time=stamp, value=number) for stamp, number in points)
 
@@ -2422,7 +2444,7 @@ def parse_navigator_statistic_series_response(
                     continue
                 number = _optional_float(value)
                 if number is not None:
-                    values[key] = number
+                    values[key] = _float32_value(number)
             rows.append(IdmWebStatisticRow(date=date, values=values))
         rows.sort(key=lambda row: row.date)
         break

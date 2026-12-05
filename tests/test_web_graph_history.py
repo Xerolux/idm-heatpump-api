@@ -375,3 +375,66 @@ class TestStatisticSeriesParsing:
 
         with pytest.raises(IdmWebResponseError):
             await client.read_statistic_series(1, include_raw=True)
+
+
+class TestFloat32Remainder:
+    """The controller writes 32-bit floats out in full; only the binary remainder goes."""
+
+    def test_shortest_decimal_of_the_same_float32(self) -> None:
+        from idm_heatpump.web import _float32_value
+
+        # values as the owner's controller answered them on 2026-12-04
+        assert _float32_value(95.96000000000001) == 95.96
+        assert _float32_value(0.35000000000000003) == 0.35
+        assert _float32_value(424.07000000000005) == 424.07
+        assert _float32_value(673.74000000000001) == 673.74
+        assert _float32_value(-0.059675805270671844) == -0.059675805
+        assert _float32_value(0.027489008381962776) == 0.027489008
+
+    def test_clean_values_pass_through(self) -> None:
+        from idm_heatpump.web import _float32_value
+
+        assert _float32_value(1.25) == 1.25
+        assert _float32_value(-0.5) == -0.5
+        assert _float32_value(0.0) == 0.0
+        assert _float32_value(7.0) == 7.0
+        assert _float32_value(float("nan")) != _float32_value(float("nan"))
+        assert _float32_value(1e300) == 1e300
+
+    def test_every_rounded_value_is_the_same_float32(self) -> None:
+        import struct
+
+        from idm_heatpump.web import _float32_value
+
+        for raw in (
+            95.96000000000001,
+            0.35000000000000003,
+            134.83999999999999,
+            0.027489008381962776,
+        ):
+            assert struct.pack("<f", _float32_value(raw)) == struct.pack("<f", raw)
+
+    def test_graph_points_arrive_without_the_remainder(self) -> None:
+        frame = json.loads(GRAPH_DETAIL)
+        frame["graphDetail"]["channels"][0]["data"]["849710000"] = 0.027489008381962776
+        frame["graphDetail"]["channels"][0]["data"]["849715000"] = 95.96000000000001
+
+        graph = parse_navigator_graph_response(json.dumps(frame))
+
+        assert [(point.time, point.value) for point in graph.channels[0].points] == [
+            (849710000, 0.027489008),
+            (849715000, 95.96),
+            (849720000, -0.5),
+        ]
+
+    def test_statistic_rows_arrive_without_the_remainder(self) -> None:
+        frame = json.loads(STATISTIC_DAILY)
+        first = frame["statisticDetail"]["data"]["daily"][0]
+        first[next(key for key in first if key not in {"date", "idx"})] = 95.96000000000001
+
+        series = parse_navigator_statistic_series_response(json.dumps(frame), period_type=0)
+
+        assert 95.96000000000001 not in [
+            value for row in series.rows for value in row.values.values()
+        ]
+        assert 95.96 in [value for row in series.rows for value in row.values.values()]
