@@ -447,9 +447,15 @@
     },
     {
       "api_version": "2.19.0",
+      "hass_integration_version": "0.31.0",
+      "status": "hardware-verified",
+      "notes": "Navigator 10 SD-card raw log decoder (idm_heatpump.sdlog) and the read-only history reads read_graph(), read_graph_catalog() and read_statistic_series(). Verified live on one Navigator 10 (firmware T_NAV10_20.24-1580, December 2026). Pinned by integration 0.31.0; both history services were called live on that release against one Navigator 10."
+    },
+    {
+      "api_version": "2.19.1",
       "hass_integration_version": "pending",
       "status": "pending",
-      "notes": "Navigator 10 SD-card raw log decoder (idm_heatpump.sdlog) and the read-only history reads read_graph(), read_graph_catalog() and read_statistic_series(). Verified live on one Navigator 10 (firmware T_NAV10_20.24-1580, December 2026). No integration release pins this version yet."
+      "notes": "Graph points and statistic rows lose the binary remainder of the controller's 32-bit floats (95.96000000000001 becomes 95.96); the shortest decimal of the same 32-bit value is kept, so no real digit is lost. Same frames, same API as 2.19.0."
     }
   ]
 }

@@ -22,6 +22,16 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.19.1] - 2026-12-05
+
+The history reads no longer pass on the binary remainder of the controller's 32-bit floats.
+
+### Fixed
+
+- `read_graph()` and `read_statistic_series()` return each value as the shortest decimal that is the same 32-bit float the controller sent: `95.96000000000001` kWh becomes `95.96`, `0.35000000000000003` h becomes `0.35`. Only that remainder goes — a value such as `0.027489008` keeps its digits, because rounding to a fixed number of places would cut real information. Seen on the owner's controller through the first live call of integration 0.31.0-b1.
+
+The previous stable package is 2.19.0 for consumers that need to roll back.
+
 ## [2.19.0] - 2026-12-04
 
 The controller's own 16-second history from the Navigator 10 SD card is now readable offline, and the Navigator 10 web client can read the logged history and the statistic history series without the card.
