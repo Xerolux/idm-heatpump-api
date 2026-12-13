@@ -568,7 +568,20 @@ class IdmWebValueDescription:
     enabled_by_default: bool = True
 
 
+# Readback only. These path/parameter pairs were confirmed together in a
+# Navigator 2.0 capture. Other circuit letters need their own evidence.
+_NAV20_TEMPERATURE_SETTINGS: dict[str, tuple[tuple[str, ...], str, float, float]] = {
+    "nav20_dhw_boost_target": (("freshwater", "temperatures", "boost"), "FW048", 55, 75),
+    "nav20_hc_a_cooling_normal_setpoint": (("temperatures", "cool", "normal"), "HKA50", 15, 30),
+    "nav20_hc_a_cooling_eco_setpoint": (("temperatures", "cool", "eco"), "HKA51", 15, 30),
+}
+
+
 WEB_VALUE_DESCRIPTIONS: dict[str, IdmWebValueDescription] = {
+    **{
+        name: IdmWebValueDescription(name, "°C", device_class="temperature")
+        for name in _NAV20_TEMPERATURE_SETTINGS
+    },
     "flowmeter": IdmWebValueDescription("flowmeter", "l/min", state_class="measurement"),
     # Hydraulic-visualization values (issue #750 capture). The diff-temp
     # temperatures are injected from the system/overview block by the
@@ -945,7 +958,8 @@ def parse_idm_html_table_values(
 def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
     """Read legacy HTML and the verified Navigator 2.0 structured JSON schema.
 
-    Only known temperature paths are mapped. Custom circuit names, credentials,
+    Only known temperature paths and read-only setpoint records are mapped.
+    Custom circuit names, credentials,
     mode numbers and unknown source/DHW sensor positions are not inferred.
     """
     values = parse_idm_html_table_values(raw_response)
@@ -961,22 +975,42 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
         if isinstance(text, str) and "<table" in text.casefold():
             values.update(parse_idm_html_table_values(text))
 
-    def temperature(name: str, node: object, path: tuple[str, ...]) -> None:
+    def temperature(
+        name: str,
+        node: object,
+        path: tuple[str, ...],
+        setting: tuple[str, float, float] | None = None,
+    ) -> None:
         current = node
         for component in path:
             if not isinstance(current, dict):
                 return
             current = current.get(component)
+        raw_key = ".".join(path)
+        if setting is not None:
+            code, minimum, maximum = setting
+            if not isinstance(current, dict) or current.get("param") != code:
+                return
+            if current.get("id", code) != code:
+                return
+            raw_key = code
+            current = current.get("value")
         numeric = _optional_float(current)
         if numeric is None or not math.isfinite(numeric):
+            return
+        if setting is not None and not minimum <= numeric <= maximum:
             return
         values[name] = IdmWebValue(
             name=name,
             value=f"{numeric:g} °C",
-            raw_key=".".join(path),
+            raw_key=raw_key,
             unit="°C",
             numeric_value=numeric,
         )
+
+    boost = "nav20_dhw_boost_target"
+    path, code, minimum, maximum = _NAV20_TEMPERATURE_SETTINGS[boost]
+    temperature(boost, payload, path, (code, minimum, maximum))
 
     temperature("outside_air_temperature", payload, ("out",))
     temperature("flow_temperature", payload, ("system", "temperatures", "hpout"))
@@ -995,11 +1029,24 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
                 duplicates.add(letter)
                 values.pop(f"flow_temp_HK_{letter}", None)
                 values.pop(f"room_temperature_HK_{letter}", None)
+                if letter == "A":
+                    for name in (
+                        "nav20_hc_a_cooling_normal_setpoint",
+                        "nav20_hc_a_cooling_eco_setpoint",
+                    ):
+                        values.pop(name, None)
             if letter in duplicates:
                 continue
             seen.add(letter)
             temperature(f"flow_temp_HK_{letter}", circuit, ("flow", "temperatures", "act"))
             temperature(f"room_temperature_HK_{letter}", circuit, ("room", "temperatures", "act"))
+            if letter == "A":
+                for name in (
+                    "nav20_hc_a_cooling_normal_setpoint",
+                    "nav20_hc_a_cooling_eco_setpoint",
+                ):
+                    path, code, minimum, maximum = _NAV20_TEMPERATURE_SETTINGS[name]
+                    temperature(name, circuit, path, (code, minimum, maximum))
     return values
 
 

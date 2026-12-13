@@ -57,6 +57,53 @@ def test_ambiguous_or_unknown_circuit_ids_are_not_assigned() -> None:
     assert parse_navigator20_response(json.dumps({"hk": entries})) == {}
 
 
+def test_read_back_verified_nav20_temperature_setpoints() -> None:
+    payload = {
+        "freshwater": {"temperatures": {"boost": {"id": "FW048", "param": "FW048", "value": 62}}},
+        "hk": [
+            {
+                "hk": "A",
+                "temperatures": {
+                    "cool": {
+                        "normal": {"id": "HKA50", "param": "HKA50", "value": "22.5"},
+                        "eco": {"param": "HKA51", "value": 26},
+                    },
+                },
+            },
+            {"hk": "B", "temperatures": {"cool": {"normal": {"param": "HKB50", "value": 24}}}},
+        ],
+        "quickinfo": {"hk": [{"name": "unverified circuit", "humidity": 50, "mode": 0}]},
+    }
+    values = parse_navigator20_response(json.dumps(payload))
+    assert {
+        key: (value.raw_key, value.numeric_value, value.unit) for key, value in values.items()
+    } == {
+        "nav20_dhw_boost_target": ("FW048", 62, "°C"),
+        "nav20_hc_a_cooling_normal_setpoint": ("HKA50", 22.5, "°C"),
+        "nav20_hc_a_cooling_eco_setpoint": ("HKA51", 26, "°C"),
+    }
+    payload["hk"].append({"hk": "A"})
+    assert set(parse_navigator20_response(json.dumps(payload))) == {"nav20_dhw_boost_target"}
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"param": "FW048"},
+        {"param": "OTHER", "value": 65},
+        {"param": "FW048", "id": "OTHER", "value": 65},
+        {"param": "FW048", "value": True},
+        {"param": "FW048", "value": "nan"},
+        {"param": "FW048", "value": 0},
+        {"param": "FW048", "value": 76},
+    ],
+)
+def test_invalid_boost_targets_are_unavailable(setting: dict[str, object]) -> None:
+    assert not parse_navigator20_response(
+        json.dumps({"freshwater": {"temperatures": {"boost": setting}}})
+    )
+
+
 def test_legacy_html_and_json_embedded_html_remain_supported() -> None:
     table = "<table><tr><td>B33</td><td>37.5 °C</td></tr></table>"
     for text in (table, json.dumps({"settings": table})):
