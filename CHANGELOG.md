@@ -22,6 +22,14 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.20.0rc2] - 2026-12-15
+
+### Fixed
+
+- `_PymodbusTransport.connect()` now closes and releases the underlying pymodbus client on any failed connection attempt (including `OSError`, `TimeoutError`, and cancellation), preventing leaked client instances and background reconnect tasks.
+- `IdmModbusClient.disconnect()` and `force_reconnect()` guard against a `None` transport instead of raising `AttributeError`.
+- `idm_heatpump.sdlog`: guard 16-bit header reads against a single trailing byte before EOF to avoid `struct.error`, and render `day_to_csv()` with `csv.writer` and linear-time channel-format counting so aliases containing commas or quotes produce valid CSV.
+
 ## [2.20.0rc1] - 2026-12-13
 
 ### Added
