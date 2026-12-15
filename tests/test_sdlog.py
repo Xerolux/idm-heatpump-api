@@ -254,3 +254,19 @@ def test_command_line_rejects_a_missing_path(capsys: pytest.CaptureFixture[str])
 
 def test_sample_value_is_decoded_on_access() -> None:
     assert RawLogSample(sdlog.RAW_LOG_EPOCH, CIRCUIT, b"\x9c\x12").value == 4764
+
+
+def test_parse_raw_log_handles_single_trailing_byte_without_struct_error() -> None:
+    # A valid block followed by one stray non-0xFF byte at EOF must not raise struct.error.
+    raw = sdlog.SEGMENT_HEADER + struct.pack("<I", BASE) + _record(OUTDOOR, 1.5) + b"\x42"
+
+    day = parse_raw_log(raw, DAY, {OUTDOOR: 4})
+    assert len(day.samples) == 1
+    assert day.samples[0].value == pytest.approx(1.5)
+
+
+def test_day_to_csv_escapes_commas_in_channel_aliases() -> None:
+    raw = _segment([(BASE, [_record(OUTDOOR, 1.5)])])
+
+    lines = day_to_csv(parse_raw_log(raw, DAY, {OUTDOOR: 4}), {1: "Outdoor, Sensor"}).splitlines()
+    assert lines == ['controller_time,"Outdoor, Sensor"', "2026-03-18 00:00:00,1.5"]

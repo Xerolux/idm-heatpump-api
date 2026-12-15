@@ -456,6 +456,12 @@
       "hass_integration_version": "pending",
       "status": "pending",
       "notes": "Graph points and statistic rows lose the binary remainder of the controller's 32-bit floats (95.96000000000001 becomes 95.96); the shortest decimal of the same 32-bit value is kept, so no real digit is lost. Same frames, same API as 2.19.0."
+    },
+    {
+      "api_version": "2.20.0rc1",
+      "hass_integration_version": "pending",
+      "status": "api-prepared",
+      "notes": "Read-only Navigator 2.0 local HTTP parsing for domestic hot water boost target and heating circuit A normal/eco cooling setpoints."
     }
   ]
 }

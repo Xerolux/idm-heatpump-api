@@ -23,11 +23,14 @@ Command line: ``python -m idm_heatpump.sdlog <file or log/raw/<controller>> [--c
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime
+import io
 import json
 import math
 import struct
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -328,7 +331,7 @@ class _RecordSolver:
     def solve(self, pos: int, depth: int, last: int, strict: bool) -> list[tuple[int, int]] | None:
         if pos >= self.end or self.is_time(pos):
             return []
-        if depth == 0:
+        if depth == 0 or pos + 2 > self.end:
             return None
         cid = struct.unpack_from("<H", self.data, pos)[0]
         self.nodes += 1
@@ -382,7 +385,11 @@ def _parse_day(data: bytes, name: str, known: dict[int, int]) -> RawLogDay:
         return pos + 4 <= end and wlo <= word(pos) <= whi
 
     def at_boundary(pos: int) -> bool:
-        return pos >= end or is_wtime(pos) or struct.unpack_from("<H", data, pos)[0] == 0xFFFF
+        return (
+            pos >= end
+            or is_wtime(pos)
+            or (pos + 2 <= end and struct.unpack_from("<H", data, pos)[0] == 0xFFFF)
+        )
 
     solver = _RecordSolver(data, end, known, is_wtime)
     samples: list[RawLogSample] = []
@@ -536,7 +543,7 @@ def _parse_day(data: bytes, name: str, known: dict[int, int]) -> RawLogDay:
                 issues.append(f"stopped at offset {p:#x}: unrecognized record")
                 halted = True
                 break
-            if p < end and struct.unpack_from("<H", data, p)[0] == 0xFFFF:
+            if p + 2 <= end and struct.unpack_from("<H", data, p)[0] == 0xFFFF:
                 break
         if halted:
             break
@@ -596,30 +603,27 @@ def day_to_csv(day: RawLogDay, names: Mapping[int, str] | None = None) -> str:
     """
     names = names or {}
     columns = sorted({sample.channel_id for sample in day.samples})
+    channel_counts = Counter(channel_number(c) for c in columns)
     header = ["controller_time"] + [
         names.get(channel_number(cid), f"CH{channel_number(cid)}")
-        + (
-            f"_f{format_code(cid)}"
-            if sum(1 for c in columns if channel_number(c) == channel_number(cid)) > 1
-            else ""
-        )
+        + (f"_f{format_code(cid)}" if channel_counts[channel_number(cid)] > 1 else "")
         for cid in columns
     ]
     index = {cid: k for k, cid in enumerate(columns)}
-    lines = [",".join(header)]
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
     current: list[float | None] = [None] * len(columns)
-    rows: list[list[str]] = []
     last_time: datetime.datetime | None = None
     for sample in day.samples:
         if sample.time != last_time:
             if last_time is not None:
-                rows.append([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
+                writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
             last_time = sample.time
         current[index[sample.channel_id]] = sample.value
     if last_time is not None:
-        rows.append([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
-    lines.extend(",".join(row) for row in rows)
-    return "\n".join(lines) + "\n"
+        writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
+    return buf.getvalue()
 
 
 def _cells(values: Sequence[float | None]) -> list[str]:
