@@ -462,6 +462,12 @@
       "hass_integration_version": "pending",
       "status": "api-prepared",
       "notes": "Read-only Navigator 2.0 local HTTP parsing for domestic hot water boost target and heating circuit A normal/eco cooling setpoints."
+    },
+    {
+      "api_version": "2.20.0rc2",
+      "hass_integration_version": "pending",
+      "status": "api-prepared",
+      "notes": "Hardens pymodbus connect() cleanup on non-pymodbus exceptions, guards disconnect()/force_reconnect() against a missing transport, and fixes trailing-byte struct.error and CSV escaping in idm_heatpump.sdlog."
     }
   ]
 }
