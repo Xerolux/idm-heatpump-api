@@ -22,7 +22,13 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
-## [2.20.0rc2] - 2026-12-15
+## [2.20.0] - 2026-12-15
+
+Navigator 2.0 local HTTP reads now expose additional read-only temperature setpoints, and transport cleanup and SD-card log decoding are hardened against edge-case failures.
+
+### Added
+
+- Read the Navigator 2.0 domestic hot water boost target and heating circuit A normal/eco cooling setpoints from the local HTTP response. The parser checks the confirmed parameter IDs and rejects unavailable or out-of-range values. These are read-only observations.
 
 ### Fixed
 
@@ -30,11 +36,7 @@ changelog is history. Everything from `2.0.0b1` on is English.
 - `IdmModbusClient.disconnect()` and `force_reconnect()` guard against a `None` transport instead of raising `AttributeError`.
 - `idm_heatpump.sdlog`: guard 16-bit header reads against a single trailing byte before EOF to avoid `struct.error`, and render `day_to_csv()` with `csv.writer` and linear-time channel-format counting so aliases containing commas or quotes produce valid CSV.
 
-## [2.20.0rc1] - 2026-12-13
-
-### Added
-
-- Read the Navigator 2.0 domestic hot water boost target and heating circuit A normal/eco cooling setpoints from the local HTTP response. The parser checks the confirmed parameter IDs and rejects unavailable or out-of-range values. These are read-only observations.
+The previous stable package is 2.19.1 for consumers that need to roll back.
 
 ## [2.19.1] - 2026-12-05
 
