@@ -399,11 +399,11 @@ class _PymodbusTransport:
         )
         try:
             connected = await self._client.connect()
-        except Exception as err:
+        except BaseException as err:
+            self._close_client()
             translated = _translate_pymodbus_error(err, operation="connecting", address=None)
             if translated is None:
                 raise
-            self._close_client()
             raise IdmConnectionError(
                 f"Failed to connect to {self._host}:{self._port}: {err}"
             ) from err

@@ -661,7 +661,8 @@ class IdmModbusClient:
     async def disconnect(self) -> None:
         """Close the connection and release resources."""
         async with self._lock:
-            await self._transport.close()
+            if self._transport is not None:
+                await self._transport.close()
 
     async def _ensure_connected(self) -> IdmModbusTransport:
         """Return a connected transport, reconnecting if necessary.
@@ -700,7 +701,8 @@ class IdmModbusClient:
         exists yet. Always clears ``_connection_suspect``.
         """
         async with self._lock:
-            await self._transport.close()
+            if self._transport is not None:
+                await self._transport.close()
             self._connection_suspect = False
             await self._connect_internal()
 
