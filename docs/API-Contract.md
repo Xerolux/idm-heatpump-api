@@ -92,7 +92,7 @@ source for heating-circuit-type detection. The iON sub-block is owned by
 defensively; missing blocks stay `None`. Navigator 10 only; strictly
 read-only, no `save` command exists for this controller.
 
-### Navigator 10 settings tree (2.21.0rc1)
+### Navigator 10 settings tree (2.21.0)
 
 A numeric settings-tree ID belongs to one firmware and plant; the item *name*
 the controller lists (`N2_HOT_WATER_DESIRED_TEMP`) is what identifies a

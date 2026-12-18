@@ -22,7 +22,7 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
-## [2.21.0rc1] - 2026-12-18
+## [2.21.0] - 2026-12-18
 
 The Navigator 10 web client now tells the controller's own "not found", "not a parameter" and "not accessible" answers apart from malformed responses, lists the end-user settings tree, and finds the hot-water setpoint by name when a plant does not serve it under the confirmed numeric ID.
 
