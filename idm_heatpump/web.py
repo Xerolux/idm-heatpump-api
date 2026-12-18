@@ -1902,13 +1902,18 @@ class IdmWebSettingItem:
     that has the parameter, and ``type`` the item kind: a parameter type such
     as ``iparam`` or ``hparam``, ``info``, ``action`` or one of the page types
     in ``NAVIGATOR10_SETTING_PAGE_TYPES``.
+
+    A listing carries no values on purpose. The controller shows each item's
+    current value as a display value, and the network settings page shows the
+    local network code — the web PIN — that way; a parsed item is structure
+    only. ``read_setting_overview(include_raw=True)`` returns the frame as it
+    was sent and needs the care a PIN deserves.
     """
 
     setting_id: str
     name: str | None = None
     type: str | None = None
     index: int | None = None
-    display_value: str | bool | int | float | None = None
 
 
 @dataclass(frozen=True)
@@ -2001,13 +2006,12 @@ def _parse_setting_item(item: object) -> IdmWebSettingItem | None:
     item_id = str(item.get("id", "")).strip()
     if not item_id:
         return None
-    display_value: object = item.get("displayValue")
+    # displayValue is read by nobody here: see IdmWebSettingItem.
     return IdmWebSettingItem(
         setting_id=item_id,
         name=_optional_str(item.get("name")),
         type=_optional_str(item.get("type")),
         index=_optional_int(item.get("idx")),
-        display_value=display_value if isinstance(display_value, (str, bool, int, float)) else None,
     )
 
 
@@ -3455,7 +3459,8 @@ class IdmNavigator10WebClient:
 
         The shipped frontend starts at the root ``-1`` and lists every page it
         navigates with exactly this frame; the answer carries the page name
-        and its items with their IDs, names and types. Read-only. Raises
+        and its items with their IDs, names and types — no values, see
+        :class:`IdmWebSettingItem`. Read-only. Raises
         :class:`IdmWebSettingUnavailableError` when the controller states that
         the page does not exist or is level-gated.
         """

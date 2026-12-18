@@ -384,12 +384,13 @@ class TestSettingOverview:
                     name=NAVIGATOR10_DHW_SETPOINT_SETTING_NAME,
                     type="hparam",
                     index=1,
-                    display_value="48.0 <->N2_GRAD<->",
                 ),
             ),
             raw_response=page.raw_response,
         )
+        # The raw frame is opt-in and still carries what the controller sent.
         assert page.raw_response is not None
+        assert "displayValue" in page.raw_response
 
     def test_parses_the_captured_root_listing(self) -> None:
         page = parse_navigator_setting_overview_response(
@@ -401,9 +402,15 @@ class TestSettingOverview:
             (item["id"], item["idx"]) for item in ROOT_ITEMS
         ]
         assert {item.type for item in page.items} == {"sub", "action"}
-        assert all(item.display_value is None for item in page.items)
 
-    def test_display_values_keep_their_scalar_type(self) -> None:
+    def test_the_listing_carries_structure_but_no_values(self) -> None:
+        """Display values stay out of the parsed page.
+
+        The controller shows every item's current value in a listing, and the
+        network settings page shows the local network code — the web PIN —
+        that way (seen live, December 2026). A consumer that walks the tree
+        must not end up holding it by accident.
+        """
         frame = setting_page(
             "4614",
             "N2_NETWORK_SETTINGS",
@@ -416,31 +423,37 @@ class TestSettingOverview:
                     "type": "iparam",
                 },
                 {
-                    "displayValue": "300 <->N2_SEK<->",
-                    "id": "4670",
+                    "displayValue": 4321,
+                    "id": "4663",
                     "idx": 7,
-                    "name": "N2_DISPLAY_TIMEOUT",
+                    "name": "N2_NETWORK_LOCAL_CODE",
                     "type": "iparam",
                 },
                 {
-                    "displayValue": {"nested": True},
-                    "id": "4677",
-                    "idx": 8,
-                    "name": "N2_DISPLAY_PIN_TIMEOUT",
+                    "displayValue": "300 <->N2_SEK<->",
+                    "id": "4670",
+                    "idx": 9,
+                    "name": "N2_DISPLAY_TIMEOUT",
                     "type": "iparam",
                 },
-                {"idx": 9, "name": "N2_WITHOUT_ID"},
-                "not an item",
             ],
         )
 
         page = parse_navigator_setting_overview_response(frame, setting_id="4614")
 
-        assert [(item.setting_id, item.display_value) for item in page.items] == [
-            ("4628", False),
-            ("4670", "300 <->N2_SEK<->"),
-            ("4677", None),
+        assert [(item.setting_id, item.name) for item in page.items] == [
+            ("4628", "N2_DHCP"),
+            ("4663", "N2_NETWORK_LOCAL_CODE"),
+            ("4670", "N2_DISPLAY_TIMEOUT"),
         ]
+        assert not hasattr(IdmWebSettingItem, "display_value")
+        assert "4321" not in repr(page) and "4321" not in str(page)
+        assert (
+            "4321"
+            in parse_navigator_setting_overview_response(
+                frame, setting_id="4614", include_raw=True
+            ).raw_response
+        )
 
     def test_a_leaf_comes_back_as_a_page_without_items(self) -> None:
         page = parse_navigator_setting_overview_response(NO_CHILDREN, setting_id="13256")
@@ -525,7 +538,6 @@ class TestFindSettingItem:
             name=NAVIGATOR10_DHW_SETPOINT_SETTING_NAME,
             type="hparam",
             index=1,
-            display_value="48.0 <->N2_GRAD<->",
         )
         assert _listed_ids(client) == WALK_TO_THE_HOT_WATER_PAGE
         assert all(request["command"] == "overview" for request in client.captured)

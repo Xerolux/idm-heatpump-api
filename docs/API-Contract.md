@@ -99,8 +99,11 @@ the controller lists (`N2_HOT_WATER_DESIRED_TEMP`) is what identifies a
 parameter. `IdmNavigator10WebClient.read_setting_overview()` lists one page of
 the end-user settings tree with `setting/overview` and returns an
 `IdmWebSettingPage`: the page `name` and one `IdmWebSettingItem` (`setting_id`,
-`name`, `type`, `index`, `display_value`) per entry. The walk starts at
-`NAVIGATOR10_SETTINGS_ROOT_ID` (`-1`), where the shipped frontend starts;
+`name`, `type`, `index`) per entry. A listing carries no values on purpose: the
+controller shows each item's value as a display value, and the network settings
+page shows the local network code — the web PIN — that way, so a parsed item is
+structure only and `include_raw=True` returns the frame as it was sent. The walk
+starts at `NAVIGATOR10_SETTINGS_ROOT_ID` (`-1`), where the shipped frontend starts;
 items of a type in `NAVIGATOR10_SETTING_PAGE_TYPES` are pages.
 `find_setting_item(name)` reads the tree breadth first, descends into pages
 only and returns the item with that name or `None`; the result is cached for

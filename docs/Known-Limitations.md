@@ -158,6 +158,11 @@ Modbus registers 1033 and 1034. That mapping is an inference from the ranges,
 not a statement of an iDM document, and no write to either parameter is
 wrapped.
 
+The listing of `N2_NETWORK_SETTINGS` shows the local network code — the web
+PIN — as the display value of `N2_NETWORK_LOCAL_CODE`. Parsed settings items
+therefore carry no values at all; only `read_setting_overview(include_raw=True)`
+returns that frame, and it needs the care a PIN deserves.
+
 Open questions: whether a plant without a fresh-water station lists
 `N2_HOT_WATER_DESIRED_TEMP` at all (idm-heatpump-hass issue #804; the affected
 installation has not provided a capture yet), and what the tree looks like
