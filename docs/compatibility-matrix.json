@@ -474,6 +474,12 @@
       "hass_integration_version": "pending",
       "status": "api-prepared",
       "notes": "Stable 2.20.0 release: read-only Navigator 2.0 local HTTP parsing for DHW boost target and heating circuit A normal/eco cooling setpoints, plus pymodbus connect() cleanup hardening, defensive transport guards, and sdlog trailing-byte/CSV fixes."
+    },
+    {
+      "api_version": "2.21.0",
+      "hass_integration_version": "0.34.0",
+      "status": "hardware-verified",
+      "notes": "Navigator 10 settings tree: IdmWebSettingUnavailableError classifies the controller's setting error notes, read_setting_overview() lists the end-user tree (setting/overview from the root -1), find_setting_item() locates an item by parameter name and read_dhw_setpoint_setting() reads the FW030 definition wherever the plant keeps it. Verified read-only on one Navigator 10 (jsonVersion 11, December 2026): 21 pages, the three notes, the by-name lookup, and the hot-water setpoint read through integration 0.34.0's own web poll. Same Modbus map and write frames as 2.20.0."
     }
   ]
 }

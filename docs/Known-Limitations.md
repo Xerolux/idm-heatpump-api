@@ -137,3 +137,33 @@ the capture tool needs sanitized per-attempt diagnostics and a browser-login
 comparison. No new #577-referenced evidence settles its remaining parser or
 packed-register questions. Community firmware sightings remain channel-specific;
 `NAV10_` and `T_NAV10_` must not be mixed.
+
+
+## Settings tree verified on 18 December 2026
+
+A strictly read-only session on one Navigator 10 (jsonVersion 11, userlevel 0)
+listed the end-user settings tree with `setting/overview`, starting at the
+root `-1` where the shipped frontend starts: 21 pages, none level-gated at this
+level. The hot-water setpoint (`N2_HOT_WATER_DESIRED_TEMP`, parameter `FW030`)
+sits on the fresh-water-station page `N2_HWS_3` below `N2_DHW_HEATING`. Its
+numeric ID is specific to that plant, which is why the client now locates the
+item by name. `IdmWebSettingUnavailableError` carries the three error notes
+the controller answers an unknown, non-parameter or level-gated item with;
+any other shape remains `IdmWebResponseError`.
+
+The same tree lists the storage-tank charging temperatures below
+`N2_HOTWATER_CHARGE`: `N2_HOTWATER_MIN_TEMP` (`FW027`, 30..50 °C) and
+`N2_HOTWATER_MAX_TEMP` (`FW028`, 46..67 °C). Their ranges equal those of the
+Modbus registers 1033 and 1034. That mapping is an inference from the ranges,
+not a statement of an iDM document, and no write to either parameter is
+wrapped.
+
+The listing of `N2_NETWORK_SETTINGS` shows the local network code — the web
+PIN — as the display value of `N2_NETWORK_LOCAL_CODE`. Parsed settings items
+therefore carry no values at all; only `read_setting_overview(include_raw=True)`
+returns that frame, and it needs the care a PIN deserves.
+
+Open questions: whether a plant without a fresh-water station lists
+`N2_HOT_WATER_DESIRED_TEMP` at all (idm-heatpump-hass issue #804; the affected
+installation has not provided a capture yet), and what the tree looks like
+above userlevel 0, which the client never walks.

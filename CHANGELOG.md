@@ -22,6 +22,24 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.21.0] - 2026-12-18
+
+The Navigator 10 web client now tells the controller's own "not found", "not a parameter" and "not accessible" answers apart from malformed responses, lists the end-user settings tree, and finds the hot-water setpoint by name when a plant does not serve it under the confirmed numeric ID.
+
+### Added
+
+- `IdmWebSettingUnavailableError` — an `IdmWebResponseError`, so existing handlers keep catching it — with `setting_id`, `reason` (`not_found`, `not_a_detail_item`, `not_accessible`, `no_children`) and the controller's `note`. `parse_navigator_setting_parameter()` raises it for the three notes a controller answers a `setting/detail` request with, each naming the requested ID. Reported through idm-heatpump-hass issue #804, where one installation answered every poll with the generic "does not contain settingDetail".
+- `IdmNavigator10WebClient.read_setting_overview()` lists one page of the end-user settings tree with `setting/overview` and returns an `IdmWebSettingPage` of `IdmWebSettingItem`s (`setting_id`, `name`, `type`, `index`); the shipped frontend starts at `NAVIGATOR10_SETTINGS_ROOT_ID` (`-1`). `parse_navigator_setting_overview_response()` parses a raw frame. A parsed listing carries no values: the controller shows the local network code — the web PIN — as a display value on its network settings page, so that stays in the raw frame (`include_raw=True`) only. Read-only, verified live on one Navigator 10 (jsonVersion 11, userlevel 0, 2026-12-18): 21 pages, none level-gated.
+- `IdmNavigator10WebClient.find_setting_item(name)` walks that tree breadth first and returns the item with that parameter name, or `None`; the result is cached for the lifetime of the client. `NAVIGATOR10_SETTING_PAGE_TYPES` names the item types that are pages.
+- `IdmNavigator10WebClient.read_dhw_setpoint_setting()` reads the hot-water setpoint definition (parameter `FW030`) from wherever the controller keeps it: under `NAVIGATOR10_DHW_SETPOINT_SETTING_ID` first, otherwise under the ID the tree lists for `NAVIGATOR10_DHW_SETPOINT_SETTING_NAME`. A plant that lists neither raises `IdmWebSettingUnavailableError` with the reason `not_found`. Numeric settings-tree IDs are specific to one firmware and plant.
+
+### Fixed
+
+- `read_data()` skips a setting section for each of the three error notes when the note names the requested ID, not only for "not accessible". A note naming another ID and every unknown shape still raise `IdmWebResponseError`, and `read_setting_parameter()` rejects a note that names another setting.
+- `save_dhw_setpoint()` validates against the definition `read_dhw_setpoint_setting()` found and sends nothing when the controller has none. The frame sequence on the confirmed firmware is unchanged.
+
+No Modbus map, register or write-frame change. The previous stable package is 2.20.0 for consumers that need to roll back.
+
 ## [2.20.0] - 2026-12-15
 
 Navigator 2.0 local HTTP reads now expose additional read-only temperature setpoints, and transport cleanup and SD-card log decoding are hardened against edge-case failures.

@@ -11,6 +11,7 @@ import math
 import re
 import struct
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import unescape
@@ -88,6 +89,38 @@ _NAVIGATOR10_SETTING_REQUEST = {
     "data": {"settingId": ""},
 }
 
+_NAVIGATOR10_SETTING_OVERVIEW_REQUEST = {
+    "controller": "setting",
+    "command": "overview",
+    "data": {"settingId": ""},
+}
+
+# Error notes a Navigator 10 answers a ``setting`` request with instead of the
+# payload. Each one names the requested ID, and the reason is the stable part
+# consumers branch on. Live-verified December 2026 on a Navigator 10 with
+# jsonVersion 11: the page items 4488, 4747 and 4761 answer ``not_a_detail_item``
+# to ``detail``, the unknown IDs 13000 and 999999 answer ``not_found`` (13000
+# to both commands) and the leaf 13256 answers ``no_children`` to ``overview``;
+# the inaccessible note was captured frame by frame on the same model earlier.
+_SETTING_NOTE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "not_found",
+        re.compile(r"no setting item found for setting id \[(?P<setting_id>[^\[\]]+)\]!"),
+    ),
+    (
+        "not_accessible",
+        re.compile(r"setting item \[(?P<setting_id>[^\[\]]+)\] is not accessible!"),
+    ),
+    (
+        "not_a_detail_item",
+        re.compile(r"setting item \[(?P<setting_id>[^\[\]]+)\] is not a setting detail item!"),
+    ),
+    (
+        "no_children",
+        re.compile(r"no children found for setting id \[(?P<setting_id>[^\[\]]+)\]!"),
+    ),
+)
+
 _NAVIGATOR10_STATISTIC_REQUEST = {
     "controller": "statistic",
     "command": "detail",
@@ -144,9 +177,26 @@ NAVIGATOR10_WRITABLE_SYSTEM_MODES = frozenset(range(0, 6))
 # (jsonVersion 11, September 2026); the device declares the value range
 # itself (30..60 degrees Celsius in increments of 0.5 there) and the write is
 # validated against exactly that declaration.
+#
+# A numeric settings-tree ID belongs to one firmware and plant: on the
+# confirmed controller the item sits on the fresh-water-station page
+# (``N2_HWS_3``), and a plant without that station may not serve the ID at all
+# (idm-heatpump-hass issue #804). The item *name* is what the controller's own
+# settings tree lists, so ``read_dhw_setpoint_setting()`` tries this ID first
+# and then looks the name up in the tree.
 NAVIGATOR10_DHW_SETPOINT_SETTING_ID = "13256"
+NAVIGATOR10_DHW_SETPOINT_SETTING_NAME = "N2_HOT_WATER_DESIRED_TEMP"
 NAVIGATOR10_DATETIME_SETTING_ID = "4537"
 NAVIGATOR10_DHW_SETPOINT_PARAM = "FW030"
+
+# The settings tree the shipped frontend navigates. ``setting/overview`` lists
+# one page; the frontend starts at ``-1`` and descends into every item of a
+# page type (live-verified December 2026, jsonVersion 11, userlevel 0: 21
+# pages, none level-gated). Read-only.
+NAVIGATOR10_SETTINGS_ROOT_ID = "-1"
+NAVIGATOR10_SETTING_PAGE_TYPES: frozenset[str] = frozenset(
+    {"sub", "cparam_sub", "rparam_sub", "kparam_sub"}
+)
 
 _NAVIGATOR10_STATUS_REQUEST = {
     "controller": "status",
@@ -501,6 +551,49 @@ class IdmWebHeatingCircuitUnavailableError(IdmWebResponseError):
     def __init__(self, hc_id: str) -> None:
         self.hc_id = hc_id
         super().__init__(f"Navigator 10 heating circuit {hc_id} is unavailable")
+
+
+class IdmWebSettingUnavailableError(IdmWebResponseError):
+    """The controller answered a settings-tree request with an error note.
+
+    A Navigator 10 states why it could not serve a ``setting`` request in a
+    note that names the requested ID. ``reason`` is one of ``not_found`` (no
+    such item on this firmware or plant), ``not_a_detail_item`` (a page, not a
+    parameter), ``not_accessible`` (the item exists but is level-gated) and,
+    for ``setting/overview``, ``no_children``. The answer describes the
+    firmware, the item and the access level, so repeating the request in the
+    same session only repeats the note. Handlers of ``IdmWebResponseError``
+    keep catching it.
+    """
+
+    def __init__(self, setting_id: str, reason: str, note: str) -> None:
+        self.setting_id = setting_id
+        self.reason = reason
+        self.note = note
+        super().__init__(f"Navigator 10 setting {setting_id} is unavailable ({reason}): {note}")
+
+
+def _navigator_setting_note(payload: object) -> tuple[str, str, str] | None:
+    """Return ``(setting_id, reason, note)`` of a known error note, else ``None``.
+
+    Only the confirmed envelope counts: a ``setting`` object whose ``note``
+    carries one of the texts in ``_SETTING_NOTE_PATTERNS``. Anything else is
+    an unknown answer and stays a response error for the caller to raise.
+    """
+    if not isinstance(payload, dict):
+        return None
+    setting = payload.get("setting")
+    if not isinstance(setting, dict):
+        return None
+    note = setting.get("note")
+    text = note.get("text") if isinstance(note, dict) else None
+    if not isinstance(text, str):
+        return None
+    for reason, pattern in _SETTING_NOTE_PATTERNS:
+        match = pattern.fullmatch(text)
+        if match is not None:
+            return match["setting_id"], reason, text
+    return None
 
 
 # Short aliases requested by downstream integrations. They intentionally point
@@ -1800,6 +1893,40 @@ def parse_navigator_heatingcircuit_response(
 
 
 @dataclass(frozen=True)
+class IdmWebSettingItem:
+    """One entry of a Navigator 10 settings page listing.
+
+    ``setting/overview`` lists a page item by item. ``setting_id`` is the
+    numeric ID of one firmware and plant, ``name`` the controller's parameter
+    name (``N2_HOT_WATER_DESIRED_TEMP``) that the tree lists on every plant
+    that has the parameter, and ``type`` the item kind: a parameter type such
+    as ``iparam`` or ``hparam``, ``info``, ``action`` or one of the page types
+    in ``NAVIGATOR10_SETTING_PAGE_TYPES``.
+
+    A listing carries no values on purpose. The controller shows each item's
+    current value as a display value, and the network settings page shows the
+    local network code — the web PIN — that way; a parsed item is structure
+    only. ``read_setting_overview(include_raw=True)`` returns the frame as it
+    was sent and needs the care a PIN deserves.
+    """
+
+    setting_id: str
+    name: str | None = None
+    type: str | None = None
+    index: int | None = None
+
+
+@dataclass(frozen=True)
+class IdmWebSettingPage:
+    """A Navigator 10 ``setting/overview`` answer: one page and its items."""
+
+    setting_id: str
+    name: str | None = None
+    items: tuple[IdmWebSettingItem, ...] = ()
+    raw_response: str | None = None
+
+
+@dataclass(frozen=True)
 class IdmWebSettingParameter:
     """One parameter of the Navigator 10 settings tree.
 
@@ -1830,8 +1957,11 @@ def _optional_number(value: object) -> float | int | None:
 def parse_navigator_setting_parameter(raw_response: str) -> IdmWebSettingParameter:
     """Parse a Navigator 10 ``setting/detail`` parameter answer.
 
-    Every field is read defensively; an answer without a ``settingDetail``
-    object raises, unknown fields stay ``None``.
+    Every field is read defensively; unknown fields stay ``None``. An answer
+    without a ``settingDetail`` object raises: ``IdmWebSettingUnavailableError``
+    when the controller states one of its known error notes (the item does not
+    exist, is a page or is level-gated), the generic ``IdmWebResponseError``
+    for any other shape.
     """
     try:
         payload = json.loads(raw_response)
@@ -1841,6 +1971,9 @@ def parse_navigator_setting_parameter(raw_response: str) -> IdmWebSettingParamet
         raise IdmWebResponseError("Navigator 10 setting response is not a JSON object")
     detail = payload.get("settingDetail")
     if not isinstance(detail, dict):
+        unavailable = _navigator_setting_note(payload)
+        if unavailable is not None:
+            raise IdmWebSettingUnavailableError(*unavailable)
         raise IdmWebResponseError("Navigator 10 response does not contain settingDetail")
     setting_id = detail.get("id")
     if not isinstance(setting_id, str) or not setting_id:
@@ -1864,6 +1997,67 @@ def parse_navigator_setting_parameter(raw_response: str) -> IdmWebSettingParamet
         increment=_optional_str(detail.get("increment")),
         unit=_optional_str(detail.get("unit")),
         default=detail.get("def") if isinstance(detail.get("def"), (int, float, str)) else None,
+    )
+
+
+def _parse_setting_item(item: object) -> IdmWebSettingItem | None:
+    if not isinstance(item, dict):
+        return None
+    item_id = str(item.get("id", "")).strip()
+    if not item_id:
+        return None
+    # displayValue is read by nobody here: see IdmWebSettingItem.
+    return IdmWebSettingItem(
+        setting_id=item_id,
+        name=_optional_str(item.get("name")),
+        type=_optional_str(item.get("type")),
+        index=_optional_int(item.get("idx")),
+    )
+
+
+def parse_navigator_setting_overview_response(
+    raw_response: str,
+    *,
+    setting_id: str,
+    include_raw: bool = False,
+) -> IdmWebSettingPage:
+    """Parse a Navigator 10 ``setting/overview`` page listing.
+
+    A page answers with its name and its items. A leaf has no children: the
+    controller says so in a note and names the leaf, which comes back as a
+    page without items. Every other known note for the requested ID raises
+    :class:`IdmWebSettingUnavailableError`; a note naming another ID and any
+    unknown shape stay ``IdmWebResponseError``.
+    """
+    try:
+        payload = json.loads(raw_response)
+    except json.JSONDecodeError as exc:
+        raise IdmWebResponseError("Navigator 10 setting overview is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise IdmWebResponseError("Navigator 10 setting overview is not a JSON object")
+    setting = payload.get("setting")
+    if not isinstance(setting, dict):
+        raise IdmWebResponseError(
+            f"Navigator 10 response does not list the settings of {setting_id}"
+        )
+    raw_items = setting.get("items")
+    if not isinstance(raw_items, list):
+        unavailable = _navigator_setting_note(payload)
+        if unavailable is None or unavailable[0] != setting_id:
+            raise IdmWebResponseError(
+                f"Navigator 10 response does not list the settings of {setting_id}"
+            )
+        if unavailable[1] != "no_children":
+            raise IdmWebSettingUnavailableError(*unavailable)
+        return IdmWebSettingPage(
+            setting_id=setting_id, raw_response=raw_response if include_raw else None
+        )
+    items = tuple(parsed for item in raw_items if (parsed := _parse_setting_item(item)) is not None)
+    return IdmWebSettingPage(
+        setting_id=_optional_str(setting.get("id")) or setting_id,
+        name=_optional_str(setting.get("name")),
+        items=items,
+        raw_response=raw_response if include_raw else None,
     )
 
 
@@ -2765,6 +2959,9 @@ class IdmNavigator10WebClient:
         self._last_reconnect_monotonic: float | None = None
         self._reconnect_attempts = 0
         self._cached_data: IdmWebData | None = None
+        # Results of find_setting_item(), keyed by item name. The settings tree
+        # of one firmware and plant does not change during a session.
+        self._setting_item_cache: dict[str, IdmWebSettingItem | None] = {}
         self._closed = False
         self._lock = asyncio.Lock()
 
@@ -2926,14 +3123,14 @@ class IdmNavigator10WebClient:
                     raise IdmWebResponseError(
                         "Navigator 10 setting response is not valid JSON"
                     ) from None
-                setting = payload.get("setting") if isinstance(payload, dict) else None
-                note = setting.get("note") if isinstance(setting, dict) else None
-                if not (
-                    isinstance(note, dict)
-                    and note.get("text") == f"setting item [{setting_id}] is not accessible!"
-                ):
+                unavailable = _navigator_setting_note(payload)
+                if unavailable is None or unavailable[0] != setting_id:
                     raise
-                _LOGGER.debug("Navigator 10 setting %s is not accessible; skipping", setting_id)
+                _LOGGER.debug(
+                    "Navigator 10 setting %s is not available on this controller (%s); skipping",
+                    setting_id,
+                    unavailable[1],
+                )
             else:
                 values.update(section_values)
                 parsed_sections += 1
@@ -3231,7 +3428,9 @@ class IdmNavigator10WebClient:
         """Read one parameter definition from the settings tree.
 
         The device answers with its own min/max/increment, the type and unit
-        and the current value — the validation basis for writes.
+        and the current value — the validation basis for writes. Raises
+        :class:`IdmWebSettingUnavailableError` when the controller answers with
+        one of its known error notes for this ID.
         """
         clean_id = str(setting_id).strip()
         if not clean_id:
@@ -3244,7 +3443,125 @@ class IdmNavigator10WebClient:
                 "data": {"settingId": clean_id},
             }
         )
-        return parse_navigator_setting_parameter(raw)
+        try:
+            return parse_navigator_setting_parameter(raw)
+        except IdmWebSettingUnavailableError as error:
+            self._require_note_for(error, clean_id)
+            raise
+
+    async def read_setting_overview(
+        self,
+        setting_id: str = NAVIGATOR10_SETTINGS_ROOT_ID,
+        *,
+        include_raw: bool = False,
+    ) -> IdmWebSettingPage:
+        """List one page of the settings tree (``setting/overview``).
+
+        The shipped frontend starts at the root ``-1`` and lists every page it
+        navigates with exactly this frame; the answer carries the page name
+        and its items with their IDs, names and types — no values, see
+        :class:`IdmWebSettingItem`. Read-only. Raises
+        :class:`IdmWebSettingUnavailableError` when the controller states that
+        the page does not exist or is level-gated.
+        """
+        clean_id = str(setting_id).strip()
+        if not clean_id:
+            raise ValueError("setting_id must not be empty")
+        await self.connect()
+        request = dict(_NAVIGATOR10_SETTING_OVERVIEW_REQUEST)
+        request["data"] = {"settingId": clean_id}
+        raw = await self._send_json_and_receive_text(request)
+        try:
+            return parse_navigator_setting_overview_response(
+                raw, setting_id=clean_id, include_raw=include_raw
+            )
+        except IdmWebSettingUnavailableError as error:
+            self._require_note_for(error, clean_id)
+            raise
+
+    async def find_setting_item(
+        self, name: str, *, max_pages: int = 100
+    ) -> IdmWebSettingItem | None:
+        """Find one item of the settings tree by its parameter name.
+
+        Numeric settings-tree IDs belong to one firmware and plant; the name
+        the tree lists (``N2_HOT_WATER_DESIRED_TEMP``) is what identifies a
+        parameter. The walk reads the tree breadth first from the root with
+        ``setting/overview``, descends into page items only and stops at the
+        first item with that name. It is read-only — the whole end-user tree
+        is 21 pages on the confirmed controller, paced by the client's request
+        delay — and its result is cached for the lifetime of this client, so a
+        firmware or plant change needs a fresh client to be seen. ``None`` when
+        no reachable page lists the name.
+        """
+        clean_name = str(name).strip()
+        if not clean_name:
+            raise ValueError("name must not be empty")
+        if max_pages < 1:
+            raise ValueError("max_pages must be at least 1")
+        if clean_name in self._setting_item_cache:
+            return self._setting_item_cache[clean_name]
+        visited: set[str] = set()
+        queue: deque[str] = deque([NAVIGATOR10_SETTINGS_ROOT_ID])
+        found: IdmWebSettingItem | None = None
+        pages = 0
+        while queue and pages < max_pages:
+            page_id = queue.popleft()
+            if page_id in visited:
+                continue
+            visited.add(page_id)
+            try:
+                page = await self.read_setting_overview(page_id)
+            except IdmWebSettingUnavailableError:
+                # A page this access level cannot read ends its branch.
+                await self._pace_setting_walk(queue)
+                continue
+            pages += 1
+            await self._pace_setting_walk(queue)
+            for item in page.items:
+                if item.name == clean_name:
+                    found = item
+                    break
+            if found is not None:
+                break
+            for item in page.items:
+                if item.type in NAVIGATOR10_SETTING_PAGE_TYPES and item.setting_id not in visited:
+                    queue.append(item.setting_id)
+        self._setting_item_cache[clean_name] = found
+        return found
+
+    async def read_dhw_setpoint_setting(self) -> IdmWebSettingParameter:
+        """Read the hot-water setpoint definition wherever this controller keeps it.
+
+        Tries ``NAVIGATOR10_DHW_SETPOINT_SETTING_ID`` first — one request on
+        the confirmed firmware — and accepts it only when it is the ``FW030``
+        parameter. Otherwise the item is looked up by
+        ``NAVIGATOR10_DHW_SETPOINT_SETTING_NAME`` in the settings tree and read
+        there. Raises :class:`IdmWebSettingUnavailableError` with the reason
+        ``not_found`` when no reachable page lists the item: the plant has no
+        fresh-water-station setpoint this access level can control.
+        """
+        parameter: IdmWebSettingParameter | None
+        try:
+            parameter = await self.read_setting_parameter(NAVIGATOR10_DHW_SETPOINT_SETTING_ID)
+        except IdmWebSettingUnavailableError:
+            parameter = None
+        if parameter is not None and parameter.param == NAVIGATOR10_DHW_SETPOINT_PARAM:
+            return parameter
+        item = await self.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME)
+        if item is None:
+            raise IdmWebSettingUnavailableError(
+                NAVIGATOR10_DHW_SETPOINT_SETTING_ID,
+                "not_found",
+                f"no reachable settings page lists {NAVIGATOR10_DHW_SETPOINT_SETTING_NAME}",
+            )
+        parameter = await self.read_setting_parameter(item.setting_id)
+        if parameter.param != NAVIGATOR10_DHW_SETPOINT_PARAM:
+            raise IdmWebResponseError(
+                f"Navigator 10 setting {item.setting_id} ({NAVIGATOR10_DHW_SETPOINT_SETTING_NAME}) "
+                f"is parameter {parameter.param}, not {NAVIGATOR10_DHW_SETPOINT_PARAM}"
+            )
+        return parameter
 
     async def save_freshwater_parameter(
         self,
@@ -3262,49 +3579,79 @@ class IdmNavigator10WebClient:
         interface. The write itself goes through
         ``system.freshwater/save {parameterId, value}`` like the official UI.
         """
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"value must be a number, got {value!r}")
-        if isinstance(value, float) and not math.isfinite(value):
-            raise ValueError("value must be finite")
+        self._require_finite_number(value)
         clean_parameter = str(parameter_id).strip()
         if not clean_parameter:
             raise ValueError("parameter_id must not be empty")
         if setting_id is not None:
             definition = await self.read_setting_parameter(setting_id)
-            if definition.param is not None and definition.param != clean_parameter:
-                raise ValueError(
-                    f"setting {setting_id} is parameter {definition.param}, not {clean_parameter}"
-                )
-            if definition.min_value is not None and value < definition.min_value:
-                raise ValueError(
-                    f"value {value} is below the device-declared minimum {definition.min_value}"
-                )
-            if definition.max_value is not None and value > definition.max_value:
-                raise ValueError(
-                    f"value {value} is above the device-declared maximum {definition.max_value}"
-                )
+            self._require_freshwater_range(value, clean_parameter, definition)
+        await self._save_freshwater(clean_parameter, value)
+
+    async def save_dhw_setpoint(self, celsius: float) -> None:
+        """Set the domestic-hot-water setpoint (tap temperature).
+
+        Validates against the device's own declared range of parameter FW030 —
+        read from wherever this controller keeps the item, see
+        :meth:`read_dhw_setpoint_setting` — and writes through
+        ``system.freshwater/save``; a rejected write raises. Without the
+        definition nothing is sent.
+        """
+        self._require_finite_number(celsius)
+        definition = await self.read_dhw_setpoint_setting()
+        self._require_freshwater_range(celsius, NAVIGATOR10_DHW_SETPOINT_PARAM, definition)
+        await self._save_freshwater(NAVIGATOR10_DHW_SETPOINT_PARAM, celsius)
+
+    async def _pace_setting_walk(self, queue: deque[str]) -> None:
+        """Keep the client's request delay between the frames of a settings walk."""
+        if self._request_delay and queue:
+            await asyncio.sleep(self._request_delay)
+
+    @staticmethod
+    def _require_finite_number(value: float | int) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"value must be a number, got {value!r}")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("value must be finite")
+
+    @staticmethod
+    def _require_freshwater_range(
+        value: float | int,
+        parameter_id: str,
+        definition: IdmWebSettingParameter,
+    ) -> None:
+        """Check a ``system.freshwater`` value against the device's own definition."""
+        if definition.param is not None and definition.param != parameter_id:
+            raise ValueError(
+                f"setting {definition.setting_id} is parameter {definition.param}, not {parameter_id}"
+            )
+        if definition.min_value is not None and value < definition.min_value:
+            raise ValueError(
+                f"value {value} is below the device-declared minimum {definition.min_value}"
+            )
+        if definition.max_value is not None and value > definition.max_value:
+            raise ValueError(
+                f"value {value} is above the device-declared maximum {definition.max_value}"
+            )
+
+    @staticmethod
+    def _require_note_for(error: IdmWebSettingUnavailableError, setting_id: str) -> None:
+        """Keep a note that names another setting from passing as this request's answer."""
+        if error.setting_id != setting_id:
+            raise IdmWebResponseError(
+                f"Navigator 10 setting response names setting {error.setting_id}, not {setting_id}"
+            ) from error
+
+    async def _save_freshwater(self, parameter_id: str, value: float | int) -> None:
         await self.connect()
         raw = await self._send_json_and_receive_text(
             {
                 "controller": "system.freshwater",
                 "command": "save",
-                "data": {"parameterId": clean_parameter, "value": value},
+                "data": {"parameterId": parameter_id, "value": value},
             }
         )
         parse_navigator_save_response(raw, "freshwaterSave")
-
-    async def save_dhw_setpoint(self, celsius: float) -> None:
-        """Set the domestic-hot-water setpoint (tap temperature).
-
-        Validates against the device's own declared range (setting 13256 /
-        parameter FW030 on the confirmed firmware) and writes through
-        ``system.freshwater/save``; a rejected write raises.
-        """
-        await self.save_freshwater_parameter(
-            NAVIGATOR10_DHW_SETPOINT_PARAM,
-            celsius,
-            setting_id=NAVIGATOR10_DHW_SETPOINT_SETTING_ID,
-        )
 
     async def set_datetime(self, value: datetime) -> None:
         """Set the controller clock through the local web interface.

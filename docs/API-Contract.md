@@ -92,6 +92,41 @@ source for heating-circuit-type detection. The iON sub-block is owned by
 defensively; missing blocks stay `None`. Navigator 10 only; strictly
 read-only, no `save` command exists for this controller.
 
+### Navigator 10 settings tree (2.21.0)
+
+A numeric settings-tree ID belongs to one firmware and plant; the item *name*
+the controller lists (`N2_HOT_WATER_DESIRED_TEMP`) is what identifies a
+parameter. `IdmNavigator10WebClient.read_setting_overview()` lists one page of
+the end-user settings tree with `setting/overview` and returns an
+`IdmWebSettingPage`: the page `name` and one `IdmWebSettingItem` (`setting_id`,
+`name`, `type`, `index`) per entry. A listing carries no values on purpose: the
+controller shows each item's value as a display value, and the network settings
+page shows the local network code — the web PIN — that way, so a parsed item is
+structure only and `include_raw=True` returns the frame as it was sent. The walk
+starts at `NAVIGATOR10_SETTINGS_ROOT_ID` (`-1`), where the shipped frontend starts;
+items of a type in `NAVIGATOR10_SETTING_PAGE_TYPES` are pages.
+`find_setting_item(name)` reads the tree breadth first, descends into pages
+only and returns the item with that name or `None`; the result is cached for
+the lifetime of the client. `parse_navigator_setting_overview_response()`
+parses a raw frame.
+
+`read_dhw_setpoint_setting()` returns the `IdmWebSettingParameter` of the
+hot-water setpoint (parameter `FW030`) wherever the controller keeps it. It
+tries `NAVIGATOR10_DHW_SETPOINT_SETTING_ID` first and accepts it only when it
+is `FW030`; otherwise it reads the item the tree lists under
+`NAVIGATOR10_DHW_SETPOINT_SETTING_NAME`. `save_dhw_setpoint()` validates
+against exactly that definition and sends nothing without one.
+
+When the controller answers a `setting` request with one of its known error
+notes — the item does not exist (`not_found`), is a page (`not_a_detail_item`)
+or is level-gated (`not_accessible`) — the parsers raise
+`IdmWebSettingUnavailableError`, an `IdmWebResponseError` that existing
+handlers keep catching, with `setting_id`, `reason` and the controller's
+`note`. `read_data()` skips a section for each of the three notes when the
+note names the requested ID; a note naming another ID and every unknown shape
+stay `IdmWebResponseError`. Navigator 10 only, strictly read-only, and
+verified live on one controller (jsonVersion 11, userlevel 0, 2026-12-18).
+
 ### Error-code database
 
 `get_error_code_info(code)` returns an `ErrorCodeInfo` for the vendor's

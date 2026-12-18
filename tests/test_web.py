@@ -1498,7 +1498,49 @@ async def test_nav10_skips_inaccessible_section_and_preserves_values(
     assert data.simple_values["hotgas_temperature"] == "31.0°C"
     assert data.raw_responses["setting:13259"] == INACCESSIBLE_SETTING
     assert len(ws.sent) == 2
-    assert "13259 is not accessible; skipping" in caplog.text
+    assert "13259 is not available on this controller (not_accessible); skipping" in caplog.text
+
+
+def setting_note_frame(text: str) -> str:
+    """The envelope every captured ``setting`` error note came in."""
+    return json.dumps({"setting": {"note": {"text": text, "type": "danger"}}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "note",
+    [
+        "setting item [13259] is not accessible!",
+        "setting item [13259] is not a setting detail item!",
+        "no setting item found for setting id [13259]!",
+    ],
+)
+async def test_nav10_skips_every_known_setting_note_for_the_requested_id(note: str) -> None:
+    section = json.dumps({"settingDetail": {"id": "4768", "value": NAV10_SENSOR_HTML}})
+    ws = FakeWs(['{"authorized":true}', section, setting_note_frame(note)])
+    client = IdmNavigator10WebClient("192.0.2.10", "1234", session=FakeSession(ws), request_delay=0)
+
+    data = await client.read_data(("4768", "13259"))
+
+    assert data.simple_values["hotgas_temperature"] == "31.0°C"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "note",
+    [
+        "setting item [4768] is not accessible!",
+        "no setting item found for setting id [4768]!",
+        "setting item [13259] is not accessible",
+        "data is empty!",
+    ],
+)
+async def test_nav10_does_not_skip_a_note_for_another_or_unknown_setting(note: str) -> None:
+    ws = FakeWs(['{"authorized":true}', setting_note_frame(note)])
+    client = IdmNavigator10WebClient("192.0.2.10", "1234", session=FakeSession(ws), request_delay=0)
+
+    with pytest.raises(IdmWebResponseError):
+        await client.read_data(("13259",))
 
 
 @pytest.mark.asyncio
