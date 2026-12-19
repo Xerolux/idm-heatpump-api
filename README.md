@@ -11,13 +11,13 @@
 [![PayPal](https://img.shields.io/badge/PayPal-xerolux-blue?logo=paypal&style=for-the-badge)](https://paypal.me/xerolux)
 [![Tesla Referral](https://img.shields.io/badge/Tesla-Referral-red?style=for-the-badge&logo=tesla)](https://ts.la/sebastian564489)
 
-An asynchronous Python library for communicating with **IDM Navigator heat pumps** (Navigator 2.0, Pro, and Navigator 10) over Modbus TCP.
+An asynchronous Python library for communicating with **IDM Navigator heat pumps** (Navigator 1.0/1.7, 2.0, 10 and Pro) over Modbus TCP.
 
 This library is primarily designed to power the unofficial [IDM Heatpump Home Assistant custom integration](https://github.com/Xerolux/idm-heatpump-hass), but it can be used independently for any Python project that needs to monitor or control an IDM heat pump.
 
 > **Documentation:**
 > - GitHub Pages: https://xerolux.github.io/idm-heatpump-api/
-> - SEO FAQ: https://xerolux.github.io/idm-heatpump-api/faq.html
+> - FAQ: https://xerolux.github.io/idm-heatpump-api/faq.html
 > - GitHub Wiki: https://github.com/Xerolux/idm-heatpump-api/wiki
 > - PyPI: https://pypi.org/project/idm-heatpump-api/
 > - API contract: [docs/API-Contract.md](docs/API-Contract.md)
@@ -35,40 +35,38 @@ Yes. Install the package with the `pymodbus` extra and use `IdmModbusClient` to 
 Yes. The library is the device-logic layer used by the [IDM Heatpump Home Assistant integration](https://github.com/Xerolux/idm-heatpump-hass). It can also be used in another Python-based home-automation project.
 
 ### Which IDM Navigator models are supported?
-The project targets Navigator 2.0, Navigator 10 and Navigator Pro. Navigator 1.0 and 1.7 use a separate protocol family and are documented separately where applicable.
+Navigator 1.0/1.7 uses a dedicated Modbus map. Navigator 2.0, 10 and Pro share a map with model-specific features. Detect the controller before building the map.
 
 ### Is an IDM cloud account required?
-No. Communication takes place locally through the IDM controller's Modbus TCP interface. Modbus TCP must be enabled on the controller, normally on port 502.
+No. Communication takes place locally through the IDM controller's Modbus TCP interface. For Modbus connections, Modbus TCP must be enabled on the controller, normally on port 502.
 
 ## Features
 
-* **Asynchronous:** Fully async operations using `pymodbus` with automatic reconnection.
+* **Asynchronous:** Use the built-in `pymodbus` transport or supply your own asynchronous transport.
 * **Auto-Detection:** Probes registers to detect the controller model, active heating circuits, zone modules, solar, ISC, PV, and cascade.
-* **Comprehensive Register Map:** 100+ registers covering temperatures, energy, status, heating circuits (A–G), zone modules, solar, ISC, cascade, boosters, heat-sink sensors, power limitation, and more.
+* **Comprehensive Register Map:** Definitions for temperatures, energy, status, heating circuits (A–G), zone modules, solar, ISC, cascade, boosters, heat-sink sensors, power limitation, and more.
 * **Safe Batch Reads:** Grouping of exactly adjacent, non-overlapping register ranges (up to 40 registers per request) with automatic single-register fallback for implausible grouped values.
 * **Resilient:** Configurable retries with adaptive exponential backoff, permanent-failure tracking for unavailable registers, and connection-suspect detection that forces a reconnect on dead sessions.
 * **Write Support:** Safe register writes with datatype, enum, min/max and finiteness validation, EEPROM throttling, and cyclic-write heartbeats. Includes a `dry_run`/`simulate_write` path for validating without sending.
-* **Optional Web Supplement:** Read-only access to local-web-only values (flow rate, hot gas, refrigerant pressure, board temperature, software version, …) via Navigator 10 WebSocket or Navigator 2.0 HTTP, including notifications and statistics.
+* **Optional Web Supplement:** Read additional controller values (flow rate, hot gas, refrigerant pressure, board temperature, software version, …) via Navigator 10 WebSocket or Navigator 2.0 HTTP, including notifications and statistics.
 * **Error-Code Database:** 2005 vendor error codes with German component and error-kind texts plus user/service remediation notes — covering the Modbus `internal_message` range (020–999) and the device-side 10000+ blocks — exposed through `get_error_code_info()`.
 * **Metadata-Rich:** Each register carries Home Assistant mapping fields plus source, source version, supported models, sentinel values, and verification metadata.
 * **Typed:** Ships a `py.typed` marker and full inline type annotations.
 
 ## Supported Devices
 
-| Device | Firmware | Heating Circuits | Zone Modules | Status |
-|-------|----------|------------------|--------------|--------|
-| IDM Navigator 10 | NAV10_20.23+ (2025) | up to 7 (A–G) | up to 10 (6 default, 8 configurable) | Maintainer-confirmed |
-| IDM Navigator 2.0 | firmware-dependent | up to 7 (A–G) | firmware-dependent | Expected; needs broader raw detection captures |
-| IDM Navigator Pro | firmware-dependent | up to 7 (A–G) | up to 10 (8 configurable) | Expected; needs complete diagnostics |
+| Controller | Modbus TCP | Optional local web client |
+| --- | --- | --- |
+| Navigator 1.0 / 1.7 | Separate FC04 inputs, writable holding registers and momentary command coils. Check EEPROM limits before writing. | No dedicated web client |
+| Navigator 2.0 | Shared map with detected circuits and equipment | HTTP with CSRF handling. Reads include flow targets, the DHW target and circuit A normal and eco targets where available. |
+| Navigator 10 | Shared map plus model-specific sensors and controls | WebSocket for measurements, notifications, statistics, history and selected controls |
+| Pro zoning | Detect the controller family and zone modules separately. | Use the protocol the controller actually serves. Pro zoning alone does not identify it. |
 
-> Navigator 1.0/1.7 is a separate protocol family, supported with its
-> own register map: read-only FC04 telemetry plus the complete official
-> writable holding block (setpoints, heating curves, limits, modes) and
-> PV-supplement writes when the firmware provides them.
+The shared map supports up to seven circuits (A–G) and ten zone modules. The default is six rooms per module, configurable up to eight. Availability depends on firmware and installed equipment.
 
 ## Requirements
 
-- Modbus TCP must be enabled on the IDM controller (Settings → Building Management → Modbus TCP = On).
+- For Modbus connections, Modbus TCP must be enabled on the IDM controller (Settings → Building Management → Modbus TCP = On).
 - Default port: `502` (`DEFAULT_PORT`)
 - Default slave ID: `1` (`DEFAULT_SLAVE_ID`)
 - Python 3.12+
@@ -88,7 +86,6 @@ pip install "idm-heatpump-api[pymodbus]"
 pip install "idm-heatpump-api[web,pymodbus]"
 
 # Register maps, codecs and batching only -- you bring your own transport.
-# This is how the Home Assistant integration uses the library.
 pip install idm-heatpump-api
 ```
 
@@ -97,10 +94,11 @@ naming the extra: the built-in transport is still there, it just is not a
 required dependency any more. Everything else — register definitions, decoding,
 model detection, write safety — works with no extra at all.
 
+The Home Assistant integration installs `idm-heatpump-api[web]` and provides its own Modbus transport. Home Assistant manages these dependencies automatically.
+
 ### Upgrading from `1.x`
 
-You do **not** need to stay on `1.0.3`. `pip install "idm-heatpump-api[pymodbus]"`
-gives you what `1.0.3` gave you. Two things change:
+When migrating an application that uses the built-in TCP client, update the installation command and exception handling.
 
 | `1.x` | `2.x` |
 |---|---|
@@ -110,9 +108,11 @@ gives you what `1.0.3` gave you. Two things change:
 `IdmModbusError` is the base of the library's own hierarchy
 (`IdmConnectionError`, `IdmTransportError`, `IdmDeviceError`,
 `IllegalAddressError`), so a `pymodbus` import disappears from your code
-entirely. Register addresses, datatypes and the wire protocol are unchanged.
+entirely.
 
-## Basic Usage
+## Read your first measurements
+
+Install the `pymodbus` extra and replace the example IP with your controller address. This example only reads data.
 
 ```python
 import asyncio
@@ -121,31 +121,16 @@ from idm_heatpump import IdmModbusClient, build_register_map
 
 async def main():
     client = IdmModbusClient(host="192.168.1.100", port=502, slave_id=1)
-
     try:
         await client.connect()
-
-        # Auto-detect model and capabilities
-        model_info = await client.detect_model()
-        print(f"Detected: {model_info.model_name} (firmware {model_info.firmware_version})")
-        print(f"Circuits: {model_info.active_heating_circuits}")
-        print(f"Solar: {model_info.has_solar}, ISC: {model_info.has_isc}")
-
-        # Build register map based on detected model
-        registers = build_register_map(model_info=model_info)
-
-        # Read all registers in efficient batches
-        values = await client.read_batch(list(registers.values()))
-
-        for name, value in sorted(values.items()):
-            reg = registers[name]
-            unit = f" {reg.unit}" if reg.unit else ""
-            print(f"  {name}: {value}{unit}")
-
-        # Write a register (e.g. set DHW target temperature)
-        if "dhw_setpoint" in registers:
-            await client.write_register(registers["dhw_setpoint"], 48)
-
+        model = await client.detect_model()
+        print(model.model_name, model.active_heating_circuits)
+        registers = build_register_map(model_info=model)
+        keys = ("outdoor_temp", "dhw_setpoint", "compressor_status_1")
+        selected = [registers[k] for k in keys if k in registers and not registers[k].write_only]
+        values = await client.read_batch(selected)
+        for name, value in values.items():
+            print(name, value, registers[name].unit or "")
     finally:
         await client.disconnect()
 
@@ -153,6 +138,8 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+To check a proposed setting without sending it, call `client.simulate_write("dhw_setpoint", 48)` after detection if the register exists and is writable. A successful simulation does not confirm that the device accepted a change.
 
 ## Advanced Usage
 
@@ -179,7 +166,9 @@ The library provides fine-grained control for advanced scenarios:
 Register metadata for HA integration mapping:
 
 ```python
-reg = registers["compressor_status_1"]
+from idm_heatpump import get_register
+
+reg = get_register("compressor_status_1")
 print(reg.binary)  # True -> BinarySensor
 print(reg.writable)  # False
 print(reg.write_only)  # False
@@ -197,7 +186,9 @@ print(reg.last_verified)  # optional hardware verification label
 
 ## Optional Local Web Supplement
 
-Some IDM values are available in the local web interface but not in the published Modbus map, for example flow rate, hot gas temperature, refrigerant pressure values, board temperature, central-unit battery voltage, and the controller software version. The optional `idm_heatpump.web` module is read-only and is intended to run alongside the Modbus client.
+Install `idm-heatpump-api[web]` for web access alone or `idm-heatpump-api[web,pymodbus]` for both built-in clients. Use the local network PIN. Available readings depend on the controller and include refrigerant pressures, board temperature and software version.
+
+Both web clients expose `set_datetime()`. Navigator 10 also supports selected writes such as `set_system_mode()` and `save_dhw_setpoint()`. These calls change controller settings. If a write times out, check the actual setting before issuing another command.
 
 See [`docs/Navigator-Protocol-Analysis.md`](docs/Navigator-Protocol-Analysis.md) for the validated local transport boundary, reverse-engineering evidence and explicitly unsupported protocol areas.
 
@@ -223,42 +214,23 @@ if detail.pv_demand_active:
 
 If the user does not configure a local network PIN, consumers should not create a web client. Both factories return `None` for `None`, empty, or whitespace-only PIN values so Modbus-only operation can continue without errors. Use `web_pin_configured(pin)` to check explicitly.
 
-A Home Assistant consumer should poll Modbus and web data in parallel, or start the web poll a few milliseconds after the Modbus poll if the controller needs gentler pacing:
+This example reads the Navigator 10 web interface using the `IDM_WEB_PIN` environment variable. It skips web access when the PIN is absent.
 
 ```python
 import asyncio
-from idm_heatpump import (
-    IdmModbusClient,
-    build_register_map,
-    create_optional_navigator10_web_client,
-)
+import os
+from idm_heatpump import create_optional_navigator10_web_client
 
 
 async def main():
-    modbus = IdmModbusClient("192.168.1.100")
-    web = create_optional_navigator10_web_client("192.168.1.100", pin="1234")
-
-    await modbus.connect()
-    model_info = await modbus.detect_model()
-    registers = build_register_map(model_info=model_info)
-
+    web = create_optional_navigator10_web_client("192.168.1.100", pin=os.getenv("IDM_WEB_PIN"))
     if web is None:
-        modbus_values = await modbus.read_batch(list(registers.values()))
-        web_data = None
-    else:
-        modbus_task = modbus.read_batch(list(registers.values()))
-        web_task = web.read_data()
-        modbus_values, web_data = await asyncio.gather(modbus_task, web_task)
-
-    if web_data is not None:
-        print(web_data.navigator_version)
-        print(web_data.software_version)
-        print(web_data.heatpump_model)
-        print(web_data.get_numeric("flowmeter"))
-
-    if web is not None:
+        return
+    try:
+        data = await web.read_data()
+        print(data.software_version, data.heatpump_model)
+    finally:
         await web.close()
-    await modbus.disconnect()
 
 
 asyncio.run(main())
@@ -290,15 +262,11 @@ Supported consumers should import from the package root:
 from idm_heatpump import IdmModbusClient, build_register_map
 ```
 
-The public API is the package root `__all__` contract, protected by a snapshot test (`tests/test_public_api.py`). It currently includes:
+See the [API contract](docs/API-Contract.md) and [package exports](idm_heatpump/__init__.py) for the public interface. To list the names available in your installed version, run:
 
-- **Client and metadata types:** `IdmModbusClient`, `IdmModelInfo`, `RegisterDef`, `DataType`, `RegisterType`, `WriteClass`, `WriteSafetyResult`, `ModbusErrorContext`, `ModbusCodec`, `IdmClientDiagnostics`, `FeatureFlags`, `IllegalAddressError`, `AdaptiveBackoff`, `PollRateLimiter`, `quiet_pymodbus_logging`
-- **Register builders and registry:** `build_register_map`, `get_all_registers`, `get_register`, `get_register_registry`, `get_detection_registers`, `get_heating_circuit_registers`, `get_zone_module_registers`, `RegisterRegistry`, `CORE_REGISTERS`
-- **Error-code database:** `ErrorCodeInfo`, `get_error_code_info`
-- **Plausibility helpers:** `is_uninitialized_temperature`, `UNINITIALIZED_TEMPERATURE_C`
-- **Optional web supplement:** `IdmNavigator10WebClient`, `IdmNavigator20WebClient`, `create_optional_navigator10_web_client`, `create_optional_navigator20_web_client`, `web_pin_configured`, `IdmWebData`, `IdmWebValue`, `IdmWebValueDescription`, `IdmWebNotifications`, `IdmWebNotification`, `IdmWebDiagnostics`, `WEB_VALUE_DESCRIPTIONS`, `RECOMMENDED_WEB_SCAN_INTERVAL`, `IdmWebError`, `IdmWebDependencyError`, `IdmWebConnectionError`, `IdmWebTimeoutError`, `IdmWebAuthenticationError`, `IdmWebPinRejectedError`, `IdmWebCsrfError`, `IdmWebProtocolError`, `IdmWebWebSocketError`, `IdmWebResponseError`, and the legacy aliases `AuthenticationError`, `PinRejectedError`, `CsrfError`, `ConnectionError`, `TimeoutError`, `WebSocketError`, `ProtocolError`
-- **Option maps:** `SYSTEM_MODE_OPTIONS`, `CIRCUIT_MODE_OPTIONS`, `ROOM_MODE_OPTIONS`, `ZONE_MODULE_MODE_OPTIONS`, `ACTIVE_HC_MODE_OPTIONS`, `SOLAR_MODE_OPTIONS`, `SMART_GRID_OPTIONS`, `ISC_MODE_OPTIONS`, `HP_OPERATING_MODE_OPTIONS`, `BIVALENCE_STATE_OPTIONS`, `BOOSTER_FAULT_OPTIONS`, `EVU_LOCK_OPTIONS`, `VARIABLE_INPUT_OPTIONS`
-- **Model, feature, and connection constants:** `MODEL_NAVIGATOR_20`, `MODEL_NAVIGATOR_PRO`, `MODEL_NAVIGATOR_10`, `MODEL_UNKNOWN`, `MODEL_DETECTION_TIMEOUT`, `MODEL_DETECTION_MAX_RETRIES`, `FEATURE_HEATING_CIRCUITS`, `FEATURE_ZONE_MODULES`, `FEATURE_SOLAR`, `FEATURE_ISC`, `FEATURE_PV`, `FEATURE_CASCADE`, `HEATING_CIRCUIT_LETTERS`, `MAX_HEATING_CIRCUITS`, `MAX_ZONE_MODULES`, `MAX_ROOMS_PER_ZONE`, `DEFAULT_PORT`, `DEFAULT_SLAVE_ID`, `DEFAULT_TIMEOUT`, `MAX_RETRIES`, `RETRY_BACKOFF_BASE`, `EEPROM_SENSITIVE_ADDRESSES`
+```bash
+python -c "import idm_heatpump as api; print(*sorted(api.__all__), sep=chr(10))"
+```
 
 The package ships a `py.typed` marker so type checkers can consume its inline type annotations.
 
@@ -306,9 +274,9 @@ Imports from submodules such as `idm_heatpump.client` or `idm_heatpump.registers
 
 ## Navigator 10 Support
 
-The library fully covers the official 2025 Navigator 10 Modbus TCP specification, including:
+The Navigator 10 map includes the following features where supported by the installation:
 
-- Heat sink / plate heat exchanger sensors (flow rate in l/min at 1072)
+- Heat sink / plate heat exchanger sensors
 - Power limitation registers (4108 / 4112) for demand response / peak shaving
 - Complete Booster A + B (second heat generator) monitoring
 - Additional source pump faults and external pump demand control
