@@ -122,7 +122,7 @@ print(model_info.firmware_version)  # e.g. 20.23
 
 ## Parallel Modbus + web polling
 
-The web supplement is read-only and runs alongside the Modbus client. Poll
+This example only reads data. The clients also expose [explicit write methods](Services). Poll
 them in parallel, or start the web task a few milliseconds later if the
 controller needs gentler pacing.
 

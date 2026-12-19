@@ -18,7 +18,7 @@
  "mainEntity":[
   {"@type":"Question","name":"Can I connect an IDM heat pump to Python?","acceptedAnswer":{"@type":"Answer","text":"Yes. Install idm-heatpump-api with the pymodbus extra and use IdmModbusClient over local Modbus TCP."}},
   {"@type":"Question","name":"Does the IDM Heatpump API work with Home Assistant?","acceptedAnswer":{"@type":"Answer","text":"Yes. The library is the device-logic layer used by the IDM Heatpump Home Assistant integration."}},
-  {"@type":"Question","name":"Which IDM Navigator models are supported?","acceptedAnswer":{"@type":"Answer","text":"The project targets Navigator 2.0, Navigator 10 and Navigator Pro."}},
+  {"@type":"Question","name":"Which IDM Navigator models are supported?","acceptedAnswer":{"@type":"Answer","text":"Navigator 1.0 and 1.7 share a dedicated Modbus map. Navigator 2.0, 10 and Pro use the shared map with model-specific features."}},
   {"@type":"Question","name":"Is an IDM cloud account required?","acceptedAnswer":{"@type":"Answer","text":"No. Communication is local through the IDM controller Modbus TCP interface, normally on port 502."}}
  ]
 }
@@ -34,7 +34,7 @@
 <h2>Does the IDM Heatpump API work with Home Assistant?</h2>
 <p>Yes. The library powers the unofficial <a href="https://github.com/Xerolux/idm-heatpump-hass">IDM Heatpump Home Assistant integration</a>.</p>
 <h2>Which IDM Navigator models are supported?</h2>
-<p>The project targets IDM Navigator 2.0, Navigator 10 and Navigator Pro. Navigator 1.0 and 1.7 are separate protocol families.</p>
+<p>Navigator 1.0 and 1.7 share a dedicated Modbus map. Navigator 2.0, 10 and Pro use the shared map with model-specific features.</p>
 <h2>Is an IDM cloud account required?</h2>
 <p>No. Communication takes place locally through the IDM controller's Modbus TCP interface, normally on port 502.</p>
 </article></body>

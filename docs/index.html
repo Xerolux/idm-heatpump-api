@@ -43,18 +43,23 @@
     <article class="card">
       <p><a href="https://github.com/Xerolux/idm-heatpump-api">Xerolux / idm-heatpump-api</a></p>
       <h1>IDM Navigator Heatpump API Documentation</h1>
-      <p>An asynchronous Python library for monitoring and controlling IDM Navigator 2.0, Navigator 10 and Navigator Pro heat pumps over local Modbus TCP.</p>
+      <p>An asynchronous Python library for monitoring and controlling IDM Navigator 1.0/1.7, Navigator 2.0, Navigator 10 and Navigator Pro heat pumps over local Modbus TCP.</p>
       <h2>What this library provides</h2>
       <ul>
         <li>Model and capability detection for IDM Navigator controllers.</li>
         <li>Register maps for temperatures, energy, heating circuits, hot water, PV, solar, cascade and diagnostics.</li>
         <li>Safe asynchronous reads, retries, reconnection and validated register writes.</li>
-        <li>Optional read-only local web access for values that are not available through Modbus.</li>
+        <li>Local HTTP and WebSocket readings, clock setting and selected Navigator 10 controls.</li>
       </ul>
       <h2>Start here</h2>
+      <p>Use Python 3.12 or newer. For a standalone Modbus TCP client, install <code>pip install "idm-heatpump-api[pymodbus]"</code>. Add the <code>web</code> extra for local web access.</p>
+      <p>Navigator 1.0/1.7 uses its own register map and momentary commands. Detect the model before reading registers. On newer systems, Pro zoning alone does not determine the web protocol.</p>
       <ul>
         <li><a href="https://github.com/Xerolux/idm-heatpump-api#installation">Install the Python package</a></li>
-        <li><a href="https://github.com/Xerolux/idm-heatpump-api#basic-usage">Read an IDM heat pump with Python</a></li>
+        <li><a href="https://github.com/Xerolux/idm-heatpump-api#read-your-first-measurements">Read an IDM heat pump with Python</a></li>
+        <li><a href="faq.html">Frequently asked questions</a></li>
+        <li><a href="https://github.com/Xerolux/idm-heatpump-api/wiki/Supported-Devices">Controller compatibility</a></li>
+        <li><a href="https://github.com/Xerolux/idm-heatpump-api/wiki/Services">Client methods and write controls</a></li>
         <li><a href="https://github.com/Xerolux/idm-heatpump-api/wiki">Browse the GitHub Wiki</a></li>
         <li><a href="https://github.com/Xerolux/idm-heatpump-hass">Use the Home Assistant integration</a></li>
         <li><a href="https://pypi.org/project/idm-heatpump-api/">Install from PyPI</a></li>

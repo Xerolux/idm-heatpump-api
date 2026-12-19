@@ -162,7 +162,7 @@ Frozen dataclass wrapping `registers: dict[str, RegisterDef]` with:
 
 ## Optional web clients
 
-Both web clients are **read-only** and require a configured local network PIN.
+Both clients require a local network PIN. Both local web clients support clock setting through `set_datetime()`. Navigator 10 also supports selected system, heating circuit, hot water and notification commands. Check the controller state after an uncertain write outcome before sending another command.
 
 ### Factories
 
@@ -186,6 +186,11 @@ Both web clients are **read-only** and require a configured local network PIN.
 | `async read_statistic_series(statistic_type, period_type=NAVIGATOR10_STATISTIC_PERIOD_DAILY, *, include_raw=False) -> IdmWebStatisticSeries` | Read the dated daily or weekly statistic rows, oldest first. |
 | `get_cached_data() -> IdmWebData \| None` | Last successful `read_data()` result, if any. |
 | `diagnostics() -> IdmWebDiagnostics` | Web-client diagnostics snapshot. |
+| `async set_system_mode(mode)` | Change the system mode. |
+| `async save_dhw_setpoint(celsius)` | Change the hot water target. |
+| `async save_heatingcircuit_parameter(...)` | Change a supported heating circuit setting. |
+| `async acknowledge_notification(code)` | Acknowledge one notification. |
+| `async set_datetime(value)` | Set the controller clock. |
 
 ### `IdmNavigator20WebClient` (HTTP + CSRF)
 
@@ -200,9 +205,11 @@ Both web clients are **read-only** and require a configured local network PIN.
 | `capabilities() -> dict[str, bool]` | Keys: `web_data`, `settings`, `heatpump`, `rooms`, `zones`, `pv`, `smart_grid`. |
 | `diagnostics() -> IdmWebDiagnostics` | Web-client diagnostics snapshot. |
 
+`read_statistics()` returns available statistics. `read_data()` can expose flow, DHW and circuit A targets. These are readbacks. The HTTP client also provides a separate `set_datetime(value)` clock command.
+
 ### Web data types
 
-- `IdmWebData` (frozen): `model`, `values: dict[str, IdmWebValue]`, `raw_responses`. Properties `simple_values`, `navigator_version`, `software_version`, `heatpump_model`. Methods `get_value(name, default=None)` and `get_numeric(name, default=None)`.
+- `IdmWebData` (frozen): `model`, `values: dict[str, IdmWebValue]`, `raw_responses`. The flag `navigator_pro_zones_observed` records zoning independently of protocol. Properties `simple_values`, `navigator_version`, `software_version`, `heatpump_model`. Methods `get_value(name, default=None)` and `get_numeric(name, default=None)`.
 - `IdmWebValue` (frozen): `name`, `value`, `raw_key`, `raw_description`, `unit`, `numeric_value`.
 - `IdmWebNotifications` (frozen): `current: tuple[IdmWebNotification, ...]`, `raw_response`. Properties `count`, `summary`.
 - `IdmWebNotification` (frozen): `code`, `message`, `timestamp`, `severity`, `quit_type`, `deferrable`, `raw`.
