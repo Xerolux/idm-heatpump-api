@@ -22,6 +22,17 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.23.0] - 2026-12-19
+
+### Added
+
+- Navigator 2.0 HTTP snapshots now report the flow target per circuit letter, the domestic hot water target (FW030) and the normal and eco heating targets for circuit A (HKA04 and HKA05). Duplicate circuit entries are ignored. These readings were cross-checked against Modbus.
+- `IdmWebData.navigator_pro_zones_observed` records structured Pro room entries without retaining room names. A missing observation cannot establish that zoning is absent. Branding alone does not identify a firmware family.
+
+### Tests
+
+- Synthetic regressions cover three donated response shapes, including Navigator 10 installations with and without a visible hot water station setting. The same pump code on three output pages retains three separate meanings. No register map or write behavior changed.
+
 ## [2.22.0] - 2026-12-19
 
 The settings-tree walk is now a public read that returns every page at once, and the tree tells a hot water station apart from a storage-tank plant: the answer a consumer needs to stop exposing station values on plants that have no station (idm-heatpump-hass issue #809).

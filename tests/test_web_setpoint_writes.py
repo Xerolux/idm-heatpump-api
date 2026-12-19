@@ -173,3 +173,50 @@ class TestSaveDhwSetpoint:
 
         assert client.captured[0]["data"] == {"settingId": "13256"}
         assert client.captured[1]["data"] == {"parameterId": "FW030", "value": 47.5}
+
+
+@pytest.mark.asyncio
+async def test_same_nav10_generation_can_gate_or_serve_station_detail() -> None:
+    from idm_heatpump.web import IdmWebSettingUnavailableError
+
+    denied = json.dumps(
+        {
+            "setting": {
+                "note": {"text": "setting item [13256] is not accessible!", "type": "danger"},
+                "redirect": {
+                    "controller": "setting",
+                    "command": "overview",
+                    "data": {"settingId": "13231"},
+                },
+            }
+        }
+    )
+    with pytest.raises(IdmWebSettingUnavailableError) as error:
+        await _StubClient([denied]).read_setting_parameter("13256")
+    assert error.value.reason == "not_accessible"
+    root = json.dumps(
+        {
+            "setting": {
+                "id": "-1",
+                "name": "root",
+                "items": [{"id": "10151", "name": "N2_DHW_HEATING", "type": "sub", "idx": 1}],
+            }
+        }
+    )
+    tank = json.dumps(
+        {
+            "setting": {
+                "id": "10151",
+                "name": "N2_DHW_HEATING",
+                "items": [
+                    {"id": "9948", "name": "N2_HOTWATER_MAX_TEMP", "type": "hparam", "idx": 1}
+                ],
+            }
+        }
+    )
+    with pytest.raises(IdmWebSettingUnavailableError) as missing:
+        await _StubClient([denied, root, tank]).read_dhw_setpoint_setting()
+    assert missing.value.reason == "not_found"
+    parameter = await _StubClient([SETTING_DETAIL]).read_dhw_setpoint_setting()
+    assert parameter.param == "FW030"
+    assert parameter.value == 48
