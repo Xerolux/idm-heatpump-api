@@ -118,6 +118,7 @@ entirely. Register addresses, datatypes and the wire protocol are unchanged.
 import asyncio
 from idm_heatpump import IdmModbusClient, build_register_map
 
+
 async def main():
     client = IdmModbusClient(host="192.168.1.100", port=502, slave_id=1)
 
@@ -147,6 +148,7 @@ async def main():
 
     finally:
         await client.disconnect()
+
 
 if __name__ == "__main__":
     asyncio.run(main())
@@ -178,19 +180,19 @@ Register metadata for HA integration mapping:
 
 ```python
 reg = registers["compressor_status_1"]
-print(reg.binary)                # True -> BinarySensor
-print(reg.writable)              # False
-print(reg.write_only)            # False
-print(reg.write_class)           # forbidden / volatile / cyclic / eeprom / write_only
-print(reg.enabled_by_default)    # True
-print(reg.state_class)           # None (or "measurement", "total_increasing")
-print(reg.icon)                  # None (or "mdi:thermometer")
-print(reg.exclude_from_write)    # None (or {255})
-print(reg.source)                # official_idm_modbus
-print(reg.source_version)        # source document / verification version
-print(reg.supported_models)      # expected Navigator models
-print(reg.sentinel_values)       # context-specific unavailable values
-print(reg.last_verified)         # optional hardware verification label
+print(reg.binary)  # True -> BinarySensor
+print(reg.writable)  # False
+print(reg.write_only)  # False
+print(reg.write_class)  # forbidden / volatile / cyclic / eeprom / write_only
+print(reg.enabled_by_default)  # True
+print(reg.state_class)  # None (or "measurement", "total_increasing")
+print(reg.icon)  # None (or "mdi:thermometer")
+print(reg.exclude_from_write)  # None (or {255})
+print(reg.source)  # official_idm_modbus
+print(reg.source_version)  # source document / verification version
+print(reg.supported_models)  # expected Navigator models
+print(reg.sentinel_values)  # context-specific unavailable values
+print(reg.last_verified)  # optional hardware verification label
 ```
 
 ## Optional Local Web Supplement
@@ -231,6 +233,7 @@ from idm_heatpump import (
     create_optional_navigator10_web_client,
 )
 
+
 async def main():
     modbus = IdmModbusClient("192.168.1.100")
     web = create_optional_navigator10_web_client("192.168.1.100", pin="1234")
@@ -256,6 +259,7 @@ async def main():
     if web is not None:
         await web.close()
     await modbus.disconnect()
+
 
 asyncio.run(main())
 ```

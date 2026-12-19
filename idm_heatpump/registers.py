@@ -2349,7 +2349,16 @@ def get_register(name: str, *, model_info: IdmModelInfo | None = None) -> Regist
     shared family's holding-register 1999 definition instead (which would
     send the write to an undocumented address on a 1.x controller).
     """
-    full_map = build_register_map(model_info=model_info)
+    if model_info is not None:
+        cache_key: tuple[tuple[Any, ...], tuple[str, ...] | None, int, int] = (
+            _model_info_key(model_info),
+            None,
+            model_info.zone_modules,
+            6,
+        )
+    else:
+        cache_key = (("__build_manual__",), None, 0, 6)
+    full_map = _build_register_map_cached(*cache_key)
     if name in full_map:
         return full_map[name]
     if name in CORE_REGISTERS:

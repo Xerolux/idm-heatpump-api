@@ -7,9 +7,10 @@ import logging
 import math
 import struct
 import time
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Awaitable, Callable, ClassVar, Sequence, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 from .const import (
     DEFAULT_TIMEOUT,
@@ -178,7 +179,7 @@ class WriteClass(Enum):
 class WriteSafetyResult:
     """Validated write plan before any Modbus packet is sent."""
 
-    register: "RegisterDef"
+    register: RegisterDef
     requested_value: Any
     encoded_registers: tuple[int, ...]
     dry_run: bool = False
@@ -1477,24 +1478,24 @@ class IdmModbusClient:
 
     @staticmethod
     def _encode_uchar(value: Any, reg: RegisterDef) -> list[int]:
-        val = int(round(float(value) / reg.multiplier))
+        val = round(float(value) / reg.multiplier)
         if not (0 <= val <= 255):
             raise ValueError(f"Value {value} out of UCHAR range for {reg.name}")
         return [val & 0xFF]
 
     @staticmethod
     def _encode_int8(value: Any, reg: RegisterDef) -> list[int]:
-        val = int(round(float(value) / reg.multiplier))
+        val = round(float(value) / reg.multiplier)
         return [ModbusCodec.encode_int8(val) & 0xFF]
 
     @staticmethod
     def _encode_int16(value: Any, reg: RegisterDef) -> list[int]:
-        val = int(round(float(value) / reg.multiplier))
+        val = round(float(value) / reg.multiplier)
         return [ModbusCodec.encode_int16(val) & 0xFFFF]
 
     @staticmethod
     def _encode_uint16(value: Any, reg: RegisterDef) -> list[int]:
-        val = int(round(float(value) / reg.multiplier))
+        val = round(float(value) / reg.multiplier)
         if not (0 <= val <= 65535):
             raise ValueError(f"Value {value} out of UINT16 range for {reg.name}")
         return [val & 0xFFFF]
@@ -1679,6 +1680,11 @@ class IdmModbusClient:
         )
 
     def _get_register_by_key(self, key: str) -> RegisterDef:
+        if self._model_info is not None and self._cached_register_map is not None:
+            reg = self._cached_register_map.get(key)
+            if reg is not None:
+                return reg
+
         from .registers import get_register
 
         try:
@@ -1824,18 +1830,20 @@ class IdmModbusClient:
         if not register_list:
             return {}
 
-        valid_regs = [
-            r
-            for r in register_list
-            if r.name not in self._permanently_failed_registers and not r.write_only
-        ]
-        if not valid_regs:
+        batch_regs: list[RegisterDef] = []
+        individual_regs: list[RegisterDef] = []
+        for reg in register_list:
+            if reg.name in self._permanently_failed_registers or reg.write_only:
+                continue
+            if reg.name in self._batch_unsafe_registers:
+                individual_regs.append(reg)
+            else:
+                batch_regs.append(reg)
+
+        if not batch_regs and not individual_regs:
             return {}
 
         await self._ensure_connected()
-
-        batch_regs = [r for r in valid_regs if r.name not in self._batch_unsafe_registers]
-        individual_regs = [r for r in valid_regs if r.name in self._batch_unsafe_registers]
 
         groups = self._group_registers(batch_regs) if batch_regs else []
         results: dict[str, Any] = {}
@@ -2003,12 +2011,10 @@ class IdmModbusClient:
             if value not in reg.enum_options:
                 return "not_in_enum"
             return None
-        if reg.min_val is not None and isinstance(value, (int, float)):
-            if value < reg.min_val:
-                return "below_min"
-        if reg.max_val is not None and isinstance(value, (int, float)):
-            if value > reg.max_val:
-                return "above_max"
+        if reg.min_val is not None and isinstance(value, (int, float)) and value < reg.min_val:
+            return "below_min"
+        if reg.max_val is not None and isinstance(value, (int, float)) and value > reg.max_val:
+            return "above_max"
         return None
 
     def _record_outcome(

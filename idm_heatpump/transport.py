@@ -221,8 +221,7 @@ def check_transport_response(result: Any, address: int, *, operation: str) -> li
     if result.isError():
         _raise_device_error_from_response(result, address, operation=operation)
     registers_obj = getattr(result, "registers", None)
-    registers = list(registers_obj) if registers_obj is not None else []
-    return registers
+    return list(registers_obj) if registers_obj is not None else []
 
 
 def check_coil_response(result: Any, address: int, *, operation: str) -> list[bool]:
@@ -372,7 +371,7 @@ class _PymodbusTransport:
         self._retries = retries
         self._slave_id = slave_id
         self._slave_param = slave_param
-        self._client: "AsyncModbusTcpClient | None" = None
+        self._client: AsyncModbusTcpClient | None = None
 
     @property
     def connected(self) -> bool:
@@ -483,7 +482,7 @@ class _PymodbusTransport:
             raise translated from err
         check_transport_response(result, address, operation="writing")
 
-    def _require_client(self) -> "AsyncModbusTcpClient":
+    def _require_client(self) -> AsyncModbusTcpClient:
         if self._client is None or not self._client.connected:
             raise IdmConnectionError(f"Not connected to {self._host}:{self._port}")
         return self._client

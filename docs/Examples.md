@@ -10,6 +10,7 @@ reference.
 import asyncio
 from idm_heatpump import IdmModbusClient, build_register_map
 
+
 async def main():
     client = IdmModbusClient("192.168.1.100")
     try:
@@ -18,8 +19,10 @@ async def main():
         print(f"Detected: {model_info.model_name} (firmware {model_info.firmware_version})")
         print(f"Circuits: {model_info.active_heating_circuits}")
         print(f"Zone modules: {model_info.zone_modules}")
-        print(f"Solar={model_info.has_solar} ISC={model_info.has_isc} "
-              f"PV={model_info.has_pv} Cascade={model_info.has_cascade}")
+        print(
+            f"Solar={model_info.has_solar} ISC={model_info.has_isc} "
+            f"PV={model_info.has_pv} Cascade={model_info.has_cascade}"
+        )
 
         registers = build_register_map(model_info=model_info)
         values = await client.read_batch(list(registers.values()))
@@ -29,6 +32,7 @@ async def main():
             print(f"  {name}: {value}{unit}")
     finally:
         await client.disconnect()
+
 
 asyncio.run(main())
 ```
@@ -80,10 +84,10 @@ useful for pre-flight checks and for showing users exactly what would be sent.
 
 ```python
 plan = await client.set_value("dhw_setpoint", 48, dry_run=True)
-print(plan.requested_value)      # 48
-print(plan.encoded_registers)    # e.g. (48,)
-print(plan.dry_run)              # True
-print(plan.register.name)        # dhw_setpoint
+print(plan.requested_value)  # 48
+print(plan.encoded_registers)  # e.g. (48,)
+print(plan.dry_run)  # True
+print(plan.register.name)  # dhw_setpoint
 ```
 
 ## Advanced raw write escape hatch
@@ -110,10 +114,10 @@ await client.write_register(custom, 1, allow_custom_register=True)
 
 ```python
 model_info = await client.detect_model()
-print(model_info.active_heating_circuits)   # e.g. ['A', 'B']
-print(model_info.features)                  # {'heating_circuits', 'zone_modules', ...}
-print(model_info.is_pro)                    # True when zone_modules > 0
-print(model_info.firmware_version)          # e.g. 20.23
+print(model_info.active_heating_circuits)  # e.g. ['A', 'B']
+print(model_info.features)  # {'heating_circuits', 'zone_modules', ...}
+print(model_info.is_pro)  # True when zone_modules > 0
+print(model_info.firmware_version)  # e.g. 20.23
 ```
 
 ## Parallel Modbus + web polling
@@ -129,6 +133,7 @@ from idm_heatpump import (
     build_register_map,
     create_optional_navigator10_web_client,
 )
+
 
 async def main():
     modbus = IdmModbusClient("192.168.1.100")
@@ -156,6 +161,7 @@ async def main():
     if web is not None:
         await web.close()
     await modbus.disconnect()
+
 
 asyncio.run(main())
 ```
@@ -186,7 +192,7 @@ from idm_heatpump import create_optional_navigator10_web_client
 client = create_optional_navigator10_web_client("192.168.168.1", "1234")
 if client is not None:
     detail = asyncio.run(client.read_home_detail())
-    print(detail.pv_demand_active)          # True while the controller reports PV
+    print(detail.pv_demand_active)  # True while the controller reports PV
     for node in detail.demand_reasons:
         print(node.path, node.operation_mode, node.info, node.reason)
     if detail.pv_power is not None:
@@ -205,7 +211,7 @@ web = create_optional_navigator20_web_client("192.168.1.100", pin="1234")
 if web is not None:
     await web.connect()
     caps = web.capabilities()
-    print(caps)   # {'web_data': ..., 'pv': ..., 'zones': ...}
+    print(caps)  # {'web_data': ..., 'pv': ..., 'zones': ...}
     await web.close()
 ```
 
@@ -245,9 +251,9 @@ Successful writes update an in-memory heartbeat; consumers can detect stale
 demands and clear state on reload or shutdown.
 
 ```python
-print(client.get_active_cyclic_writes())    # name -> deadline monotonic ts
-print(client.get_expired_cyclic_writes())   # names whose deadline passed
-client.reset_cyclic_write_state()           # clear on shutdown/reload
+print(client.get_active_cyclic_writes())  # name -> deadline monotonic ts
+print(client.get_expired_cyclic_writes())  # names whose deadline passed
+client.reset_cyclic_write_state()  # clear on shutdown/reload
 ```
 
 ## Error handling

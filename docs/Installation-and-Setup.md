@@ -70,6 +70,7 @@ more.
 import asyncio
 from idm_heatpump import IdmModbusClient, build_register_map
 
+
 async def main():
     client = IdmModbusClient(host="192.168.1.100", port=502, slave_id=1)
     try:
@@ -82,6 +83,7 @@ async def main():
             print(f"  {name}: {value}")
     finally:
         await client.disconnect()
+
 
 asyncio.run(main())
 ```
