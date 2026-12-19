@@ -10,13 +10,10 @@ reference, see [Client Methods](Services).
 ## Requirements
 
 - **Python 3.12 or newer.**
-- An IDM Navigator **2.0**, **Pro**, or **10** controller.
-- **Modbus TCP** enabled on the controller (see below).
-- Network access from the machine running the library to the controller.
+- An IDM Navigator 1.0/1.7, 2.0, 10 or Pro controller on the local network.
+- Enable Modbus TCP for register access. For web access alone, install `idm-heatpump-api[web]` and configure the local PIN.
 
-> Navigator 1.0/1.7 is a separate protocol family, supported with its
-> own read-only register map (plus PV-supplement writes when the firmware
-> provides them).
+Navigator 1.0/1.7 uses a dedicated map. It supports FC04 inputs, EEPROM-sensitive holding registers and momentary commands for error acknowledgement and priority charging. PV registers appear only when the controller responds to the PV probe.
 
 ## Enable Modbus TCP on the Navigator
 
@@ -52,8 +49,7 @@ Navigator 2.0 HTTP, requires `aiohttp`):
 pip install "idm-heatpump-api[web,pymodbus]"
 ```
 
-Register maps, codecs and batching only, bringing your own transport — this is
-how the Home Assistant integration uses the library:
+For register maps and codecs with your own transport, use the base package. The Home Assistant integration adds the `web` extra and supplies its own Modbus transport.
 
 ```bash
 pip install idm-heatpump-api
@@ -105,8 +101,7 @@ library is reorganized.
 
 The web supplement reads values that exist only in the local web interface
 (for example flow rate, hot gas temperature, refrigerant pressure, board
-temperature, and the software version). It is **read-only** and requires a
-configured local network PIN.
+temperature, and the software version). It requires a local network PIN. Both local web clients support clock setting through `set_datetime()`. Navigator 10 also supports selected system, heating circuit, hot water and notification commands. Check the controller state after an uncertain write outcome before sending another command.
 
 ```python
 from idm_heatpump import create_optional_navigator10_web_client

@@ -18,8 +18,7 @@ The validated Navigator 10 installation exposes:
   text.
 
 The local WebSocket client in `idm_heatpump.web` is therefore the supported
-implementation path. It must remain read-only and must not be replaced by a
-cloud dependency.
+implementation path. The investigation below used read-only requests. See [Client Methods](Services) for separately implemented write operations.
 
 ## Validated controller snapshot
 

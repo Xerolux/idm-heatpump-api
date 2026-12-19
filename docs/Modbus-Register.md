@@ -332,9 +332,12 @@ mode = 2007, relay = 2008; room 2 starts at 2009.
 
 The Navigator 1.0/1.7 controllers use a separate protocol family. The library
 exposes their FC04 input blocks and the complete official FC03/06 RW holding
-block (2000-2152) below; the FC01/05 coil block (3000-3003: Störung
-quittieren, Anforderung Heizen/Kühlen/Vorrangladung) is documented in the
-same table but stays unmapped until the transport implements FC01/FC05.
+block (2000-2152) below. The mapped momentary commands are c3000
+(error acknowledgement) and c3003 (priority charge). They require a
+transport with `IdmCoilTransportExtension`. Coils c3001 and c3002 trigger
+actions and cannot be polled as heating or cooling status. They are
+unmapped. See [Register-Map Invariants](Register-Map-Invariants).
+
 Source: official iDM Modbus TCP documentation for Navigator 1.0/1.7
 (`ma_de_812049` Rev.1, register table dated 2016-06-13); the operating modes
 2000/2002 and the float word order were additionally confirmed by a working

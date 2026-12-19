@@ -11,10 +11,11 @@ can rely on. For the full register map, see [Modbus Register](Modbus-Register).
 | IDM Navigator 10 | NAV10_20.23+ (2025) | up to 7 (A–G) | up to 10 (6 default, 8 configurable) | Maintainer-confirmed |
 | IDM Navigator 2.0 | firmware-dependent | up to 7 (A–G) | firmware-dependent | Expected; needs broader raw detection captures |
 | IDM Navigator Pro | firmware-dependent | up to 7 (A–G) | up to 10 (8 configurable) | Expected; needs complete diagnostics |
-| IDM Navigator 1.7 | n1.x firmware | static A–G sensor slots | none | Read-only base map + PV supplement when firmware provides it; detection via Illegal-Data-Address signature |
+| IDM Navigator 1.0 / 1.7 | 1.x | A–G as installed | separate map | Inputs, holding registers, momentary commands and optional PV supplement |
 
-> Navigator 1.0/1.7 is a separate protocol family, supported **read-only**:
-> sensor values from its official register table, no writable registers.
+Navigator 1.0/1.7 uses a dedicated map. It supports FC04 inputs, EEPROM-sensitive holding registers and momentary commands for error acknowledgement and priority charging. PV registers appear only when the controller responds to the PV probe.
+
+Pro zoning and the local web protocol are separate observations. Use the actual HTTP or WebSocket response for protocol selection. Navigator 2.0 HTTP can report flow targets, the DHW target and circuit A normal and eco heating targets when available.
 
 For firmware references, see [Firmware Compatibility](firmware_compatibility)
 and the machine-readable [`compatibility-matrix.json`](compatibility-matrix.json).

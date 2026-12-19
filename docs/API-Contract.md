@@ -90,7 +90,7 @@ source for heating-circuit-type detection. The iON sub-block is owned by
 `read_ion()` and not repeated. Exported parser:
 `parse_navigator_system_overview_response()`. Every field parses
 defensively; missing blocks stay `None`. Navigator 10 only; strictly
-read-only, no `save` command exists for this controller.
+read-only for this overview endpoint.
 
 ### Navigator 10 settings tree (2.21.0)
 
@@ -211,8 +211,7 @@ Imports from implementation modules such as `idm_heatpump.client` and
 `idm_heatpump.registers` are tolerated for internal tests and local debugging,
 but they are not the preferred consumer contract.
 
-The optional local web supplement is read-only and additive. Consumers must keep
-Modbus as the baseline data path and treat web data as optional enrichment. If no
+Both local web clients support clock setting through `set_datetime()`. Navigator 10 also supports selected system, heating circuit, hot water and notification commands. Check the controller state after an uncertain write outcome before sending another command. For Modbus applications, treat web readings as optional enrichment. If no
 local network PIN is configured, consumers should not create a web client and
 must continue Modbus-only operation without surfacing a web error.
 

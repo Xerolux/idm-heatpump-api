@@ -3,18 +3,11 @@
 This page documents the boundaries of `idm-heatpump-api` so consumers know what
 is intentionally unsupported and where to be careful.
 
-## Unsupported protocol families
+## Protocol boundaries
 
-- **Navigator 1.0 / 1.7** is a separate protocol family, supported with
-  its own read-only map (input blocks 1000-1088 and 1500-1524 from its
-  official register table) plus a writable PV supplement (74/76/78/82 and
-  the read-only power measurement 4122) that is included only when the
-  detection probe at address 74 responded. Its addresses must never be
-  copied into the Navigator 2.0/10/Pro map; the holding/coil blocks
-  (2000+/3000+) stay unmapped because their per-register semantics are
-  undocumented in the sources available.
-- The optional web supplement is strictly **read-only**. There is no write path
-  through the local HTTP / WebSocket interface.
+Navigator 1.0/1.7 uses a dedicated map. It supports FC04 inputs, EEPROM-sensitive holding registers and momentary commands for error acknowledgement and priority charging. PV registers appear only when the controller responds to the PV probe. See [Supported Devices](Supported-Devices).
+
+Both local web clients support clock setting through `set_datetime()`. Navigator 10 also supports selected system, heating circuit, hot water and notification commands. Check the controller state after an uncertain write outcome before sending another command. See [Client Methods](Services).
 
 ## Documented logical range overlaps
 
