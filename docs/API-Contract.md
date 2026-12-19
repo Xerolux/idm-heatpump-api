@@ -110,6 +110,29 @@ only and returns the item with that name or `None`; the result is cached for
 the lifetime of the client. `parse_navigator_setting_overview_response()`
 parses a raw frame.
 
+`read_settings_tree()` is the walk itself: one `setting/overview` frame per
+page, breadth first from the root, returned as an `IdmWebSettingsTree` with
+every listed page (`pages`, each with its items), the page IDs the controller
+refused (`unreachable`) and `truncated` when the page budget ended the walk
+early. `complete` says whether the walk reached every page it could;
+`items()` flattens the tree, page entries included, so a page this access
+level cannot open is still present by name in its parent's items;
+`find_item(name)` and `has_item_named(prefix)` read it. A complete walk is
+cached for the lifetime of the client and shared with `find_setting_item()`;
+anything that concludes from the *absence* of an item has to check
+`complete` first. No value is part of the tree (see above).
+
+`NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX` (`N2_HWS_`) names the hot water
+station as the tree lists it: the page entry `N2_HWS_3` below
+`N2_DHW_HEATING` on a station plant, and the tapping setpoint
+`NAVIGATOR10_DHW_SETPOINT_SETTING_NAME`, which the controller's own interface
+dictionary defines "in systems with an iDM hot water station". The station's
+flow, flow switch and pump rows (B108, B1, M22) are listed whether or not a
+station is installed, and an idle station reads like a missing one, so values
+cannot tell the two plants apart. Whether a plant without a station still
+lists the information entry `N2_HWS_INFO` is not known; match page entries or
+the setpoint item instead.
+
 `read_dhw_setpoint_setting()` returns the `IdmWebSettingParameter` of the
 hot-water setpoint (parameter `FW030`) wherever the controller keeps it. It
 tries `NAVIGATOR10_DHW_SETPOINT_SETTING_ID` first and accepts it only when it

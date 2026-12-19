@@ -19,11 +19,14 @@ from idm_heatpump import (
     NAVIGATOR10_DHW_SETPOINT_PARAM,
     NAVIGATOR10_DHW_SETPOINT_SETTING_ID,
     NAVIGATOR10_DHW_SETPOINT_SETTING_NAME,
+    NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX,
+    NAVIGATOR10_SETTING_PAGE_TYPES,
     NAVIGATOR10_SETTINGS_ROOT_ID,
     IdmNavigator10WebClient,
     IdmWebResponseError,
     IdmWebSettingItem,
     IdmWebSettingPage,
+    IdmWebSettingsTree,
     IdmWebSettingUnavailableError,
     parse_navigator_setting_overview_response,
     parse_navigator_setting_parameter,
@@ -127,15 +130,41 @@ TREE: dict[str, Page] = {
         "N2_GENERAL_SETTINGS",
         [
             {"id": "4537", "idx": 3, "name": "N2_SETDATETIME", "type": "iparam"},
+            {"id": "4544", "idx": 5, "name": "N2_HC_ROOM_DESCRIPTION", "type": "sub"},
+            {"id": "4614", "idx": 6, "name": "N2_NETWORK_SETTINGS", "type": "sub"},
             {"id": "4740", "idx": 20, "name": "N2_SYSTEM_REBOOT", "type": "action"},
         ],
     ),
+    "4544": (
+        "N2_HC_ROOM_DESCRIPTION",
+        [{"id": "4551", "idx": 1, "name": "N2_HEAT_PUMP", "type": "sub"}],
+    ),
+    "4551": (
+        "N2_HEAT_PUMP",
+        [
+            {"id": "4558", "idx": 1, "name": "HCA_DESCRIPTION", "type": "iparam"},
+            {"id": "4579", "idx": 2, "name": "HCD_DESCRIPTION", "type": "iparam"},
+        ],
+    ),
+    "4614": (
+        "N2_NETWORK_SETTINGS",
+        [
+            {"id": "4621", "idx": 1, "name": "N2_NETWORK_INFORMATIONS", "type": "info"},
+            {"id": "4628", "idx": 2, "name": "N2_DHCP", "type": "iparam"},
+            {"id": "4635", "idx": 3, "name": "N2_IP_ADDRESS", "type": "action"},
+            {"id": "4656", "idx": 5, "name": "N2_MYIDM", "type": "iparam"},
+            {"id": "4663", "idx": 7, "name": "N2_NETWORK_LOCAL_CODE", "type": "iparam"},
+            {"id": "13351", "idx": 10, "name": "N2_PING", "type": "execute"},
+        ],
+    ),
+    "4845": ("N2_MISC", [{"id": "4852", "idx": 1, "name": "N2_LICENSE", "type": "iparam"}]),
     "4747": (
         "N2_INFORMATIONS",
         [
             {"id": "4754", "idx": 1, "name": "N2_SYSTEM_INFO", "type": "info"},
             {"id": "4761", "idx": 2, "name": "N2_INPUTS_OUTPUTS_INFO", "type": "sub"},
             {"id": "13259", "idx": 3, "name": "N2_HWS_INFO", "type": "info"},
+            {"id": "4845", "idx": 14, "name": "N2_MISC", "type": "sub"},
         ],
     ),
     "4761": (
@@ -219,7 +248,9 @@ TREE_WITHOUT_HWS: dict[str, Page] = {
     ),
 }
 
-WALK_TO_THE_HOT_WATER_PAGE = [
+# Breadth-first order of the captured tree: the eight top-level pages, then
+# their sub-pages, then the third level.
+FULL_TREE_ORDER = [
     "-1",
     "4488",
     "4747",
@@ -229,11 +260,17 @@ WALK_TO_THE_HOT_WATER_PAGE = [
     "10256",
     "10424",
     "11040",
+    "4544",
+    "4614",
     "4761",
+    "4845",
     "6742",
     "9885",
     "10207",
     "13231",
+    "11047",
+    "4551",
+    "9941",
 ]
 
 
@@ -528,7 +565,7 @@ class TestSettingOverview:
 
 class TestFindSettingItem:
     @pytest.mark.asyncio
-    async def test_walks_the_tree_breadth_first_and_stops_at_the_name(self) -> None:
+    async def test_walks_the_whole_tree_breadth_first(self) -> None:
         client = _TreeClient(TREE, {})
 
         item = await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME)
@@ -539,16 +576,19 @@ class TestFindSettingItem:
             type="hparam",
             index=1,
         )
-        assert _listed_ids(client) == WALK_TO_THE_HOT_WATER_PAGE
+        assert _listed_ids(client) == FULL_TREE_ORDER
         assert all(request["command"] == "overview" for request in client.captured)
 
     @pytest.mark.asyncio
-    async def test_the_result_is_cached_for_the_lifetime_of_the_client(self) -> None:
+    async def test_the_tree_is_read_once_per_client(self) -> None:
         client = _TreeClient(TREE, {})
         first = await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME)
         frames = len(client.captured)
 
+        # A second name, a repeated one and the tree itself cost no frame.
         assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is first
+        assert await client.find_setting_item("N2_HOTWATER_MAX_TEMP") is not None
+        assert (await client.read_settings_tree()).find_item("N2_HOTWATER_MIN_TEMP") is not None
         assert len(client.captured) == frames
 
         # A fresh client sees the tree again.
@@ -557,47 +597,24 @@ class TestFindSettingItem:
         assert len(again.captured) == frames
 
     @pytest.mark.asyncio
-    async def test_a_name_no_page_lists_is_none_and_stays_cached(self) -> None:
-        client = _TreeClient(TREE_WITHOUT_HWS, {})
+    async def test_a_name_no_page_lists_is_none(self) -> None:
+        client = _TreeClient(TREE, {})
 
-        assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is None
-        frames = len(client.captured)
-
-        assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is None
-        assert len(client.captured) == frames
+        assert await client.find_setting_item("N2_NOT_A_PARAMETER") is None
+        assert _listed_ids(client) == FULL_TREE_ORDER
 
     @pytest.mark.asyncio
-    async def test_a_level_gated_page_ends_only_its_own_branch(self) -> None:
+    async def test_a_refused_page_ends_only_its_own_branch(self) -> None:
         client = _TreeClient(TREE, {}, gated=frozenset({"13231"}))
 
         assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is None
 
-        listed = _listed_ids(client)
-        assert (
-            listed[: WALK_TO_THE_HOT_WATER_PAGE.index("13231")] == WALK_TO_THE_HOT_WATER_PAGE[:-1]
-        )
-        # Every other page of the tree was still listed.
-        assert "11047" in listed and "9941" in listed
+        # Every other page was listed; the refused one was asked for once.
+        assert _listed_ids(client).count("13231") == 1
+        assert set(_listed_ids(client)) == set(FULL_TREE_ORDER)
 
     @pytest.mark.asyncio
-    async def test_a_page_listed_by_two_parents_is_read_once(self) -> None:
-        tree = {
-            **TREE,
-            "4747": (
-                "N2_INFORMATIONS",
-                [
-                    *TREE["4747"][1],
-                    {"id": "10151", "idx": 4, "name": "N2_DHW_HEATING", "type": "sub"},
-                ],
-            ),
-        }
-        client = _TreeClient(tree, {})
-
-        assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is not None
-        assert _listed_ids(client).count("10151") == 1
-
-    @pytest.mark.asyncio
-    async def test_a_malformed_page_aborts_the_walk_and_is_not_cached(self) -> None:
+    async def test_a_malformed_page_aborts_the_walk_and_caches_nothing(self) -> None:
         client = _TreeClient(TREE, {}, broken=frozenset({"4747"}))
 
         with pytest.raises(IdmWebResponseError):
@@ -606,19 +623,6 @@ class TestFindSettingItem:
         assert _listed_ids(client) == ["-1", "4488", "4747"]
         client.broken = frozenset()
         assert await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is not None
-
-    @pytest.mark.asyncio
-    async def test_the_walk_keeps_the_request_delay_between_pages(self) -> None:
-        client = _TreeClient(TREE, {})
-        client._request_delay = 0.005
-
-        started = time.monotonic()
-        await client.find_setting_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME)
-        elapsed = time.monotonic() - started
-
-        # Thirteen of the fourteen pages leave another page to list; the last
-        # one empties the queue and is not followed by a pause.
-        assert elapsed >= 13 * 0.005
 
     @pytest.mark.asyncio
     async def test_the_page_budget_bounds_the_walk(self) -> None:
@@ -642,7 +646,136 @@ class TestFindSettingItem:
         assert client.captured == []
 
 
-# --- Hot-water setpoint definition ----------------------------------------
+class TestSettingsTree:
+    @pytest.mark.asyncio
+    async def test_lists_every_page_breadth_first_with_its_items(self) -> None:
+        client = _TreeClient(TREE, {})
+
+        tree = await client.read_settings_tree()
+
+        assert isinstance(tree, IdmWebSettingsTree)
+        assert tree.complete
+        assert tree.unreachable == ()
+        assert [page.setting_id for page in tree.pages] == FULL_TREE_ORDER
+        assert len(tree.items()) == sum(len(items) for _, items in TREE.values())
+        assert _listed_ids(client) == FULL_TREE_ORDER
+        assert all(request["command"] == "overview" for request in client.captured)
+
+    @pytest.mark.asyncio
+    async def test_page_entries_are_items_too(self) -> None:
+        """A sub-page is an item of its parent, present even when it cannot be opened."""
+        tree = await _TreeClient(TREE, {}).read_settings_tree()
+
+        station_page = tree.find_item("N2_HWS_3")
+        assert (
+            station_page is not None
+            and station_page.type == "sub"
+            and station_page.setting_id == "13231"
+        )
+        assert tree.has_item_named(NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX)
+        assert tree.has_item_named("N2_HWS_INFO")
+        assert not tree.has_item_named("N2_HOT_WATER_STATION_")
+        setpoint = tree.find_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME)
+        assert setpoint is not None and setpoint.setting_id == NAVIGATOR10_DHW_SETPOINT_SETTING_ID
+        assert tree.find_item(" N2_HOT_WATER_DESIRED_TEMP ") == setpoint
+        assert tree.find_item("N2_NOT_A_PARAMETER") is None
+
+    @pytest.mark.asyncio
+    async def test_the_hot_water_station_leaves_two_traces_in_the_tree(self) -> None:
+        """What tells a station plant from a storage-tank plant on the confirmed firmware."""
+        station = await _TreeClient(TREE, {}).read_settings_tree()
+        tank_only = await _TreeClient(TREE_WITHOUT_HWS, {}).read_settings_tree()
+
+        def station_pages(tree: IdmWebSettingsTree) -> tuple[str, ...]:
+            return tuple(
+                item.name
+                for item in tree.items()
+                if item.name is not None
+                and item.name.startswith(NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX)
+                and item.type in NAVIGATOR10_SETTING_PAGE_TYPES
+            )
+
+        assert station_pages(station) == ("N2_HWS_3",)
+        assert station.find_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is not None
+        # Without a station the settings page and its setpoint are gone. The
+        # info entry is still listed here on purpose: whether a plant without
+        # a station shows it is not known, so it must not decide anything.
+        assert station_pages(tank_only) == ()
+        assert tank_only.find_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is None
+        assert tank_only.find_item("N2_HWS_INFO") is not None
+        # Both plants charge a storage tank; that alone tells them apart from nothing.
+        assert tank_only.find_item("N2_HOTWATER_MAX_TEMP") is not None
+
+    @pytest.mark.asyncio
+    async def test_a_complete_walk_is_cached(self) -> None:
+        client = _TreeClient(TREE, {})
+        first = await client.read_settings_tree()
+
+        assert await client.read_settings_tree() is first
+        assert len(_listed_ids(client)) == len(FULL_TREE_ORDER)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_page_is_reported_and_the_walk_stays_complete(self) -> None:
+        client = _TreeClient(TREE, {}, gated=frozenset({"13231"}))
+
+        tree = await client.read_settings_tree()
+
+        assert tree.complete
+        assert tree.unreachable == ("13231",)
+        assert [page.setting_id for page in tree.pages] == [
+            page for page in FULL_TREE_ORDER if page != "13231"
+        ]
+        # The station page is closed to this session, but its entry is still listed.
+        assert tree.has_item_named(NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX)
+        assert tree.find_item(NAVIGATOR10_DHW_SETPOINT_SETTING_NAME) is None
+
+    @pytest.mark.asyncio
+    async def test_a_truncated_walk_is_returned_but_not_cached(self) -> None:
+        client = _TreeClient(TREE, {})
+
+        short = await client.read_settings_tree(max_pages=4)
+
+        assert short.truncated and not short.complete
+        assert [page.setting_id for page in short.pages] == FULL_TREE_ORDER[:4]
+        assert _listed_ids(client) == FULL_TREE_ORDER[:4]
+
+        whole = await client.read_settings_tree()
+
+        assert whole.complete
+        assert _listed_ids(client) == FULL_TREE_ORDER[:4] + FULL_TREE_ORDER
+
+    @pytest.mark.asyncio
+    async def test_a_malformed_page_raises_and_caches_nothing(self) -> None:
+        client = _TreeClient(TREE, {}, broken=frozenset({"4761"}))
+
+        with pytest.raises(IdmWebResponseError):
+            await client.read_settings_tree()
+
+        assert _listed_ids(client) == FULL_TREE_ORDER[:11] + ["4761"]
+        client.broken = frozenset()
+        assert (await client.read_settings_tree()).complete
+
+    @pytest.mark.asyncio
+    async def test_rejects_a_budget_below_one(self) -> None:
+        client = _TreeClient(TREE, {})
+
+        with pytest.raises(ValueError, match="max_pages"):
+            await client.read_settings_tree(max_pages=0)
+
+        assert client.captured == []
+
+    @pytest.mark.asyncio
+    async def test_the_walk_keeps_the_request_delay_between_pages(self) -> None:
+        client = _TreeClient(TREE, {})
+        client._request_delay = 0.01
+
+        started = time.monotonic()
+        await client.read_settings_tree()
+        elapsed = time.monotonic() - started
+
+        # Twenty of the 21 pages leave another page to list; the last one
+        # empties the queue and is not followed by a pause.
+        assert elapsed >= 15 * 0.01
 
 
 class TestReadDhwSetpointSetting:
@@ -680,7 +813,7 @@ class TestReadDhwSetpointSetting:
         assert parameter.param == NAVIGATOR10_DHW_SETPOINT_PARAM
         commands = [request["command"] for request in client.captured]
         assert commands[0] == "detail"
-        assert commands[1:-1] == ["overview"] * len(WALK_TO_THE_HOT_WATER_PAGE)
+        assert commands[1:-1] == ["overview"] * len(FULL_TREE_ORDER)
         assert commands[-1] == "detail"
         assert client.captured[-1]["data"] == {"settingId": OTHER_ID}
 

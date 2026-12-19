@@ -167,3 +167,30 @@ Open questions: whether a plant without a fresh-water station lists
 `N2_HOT_WATER_DESIRED_TEMP` at all (idm-heatpump-hass issue #804; the affected
 installation has not provided a capture yet), and what the tree looks like
 above userlevel 0, which the client never walks.
+
+## Hot water station versus storage tank (controller dictionary, December 2026)
+
+The controller serves its interface dictionary as
+`assets/translations/<language>.json`. Read from the live Navigator 10, it
+settles what the settings tree means: `N2_HWS_3` is "Warmwasserstation 3.0",
+`N2D_HOT_WATER_DESIRED_TEMP` defines the tapping setpoint "for hot water
+tapping in systems with an iDM hot water station", and `N2D_HOT_WATER_STATION`
+describes the installer-level parameter that selects "Yes" (station 2.0, its
+pump, flow switch and sensor wired to the central unit), "WW-Station 3.0" (CAN
+bus) or "Cascade", and "remains on No" for applications without a station.
+`N2D_HOTWATER_MAX_TEMP` is the switch-off temperature in the storage tank.
+
+What this means for values: the sensor pages list the station's flow (B108),
+flow switch (B1) and pump (M22) rows whether or not a station is installed,
+and on the station plant used for verification an idle station reads 0.0 l/min,
+switch off, output off. No value tells a station at rest from a missing one.
+The end-user settings tree does: the station plant lists the page entry
+`N2_HWS_3` and the setpoint item. `read_settings_tree()` exposes the tree,
+and `NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX` names the page family.
+
+Not verified: the tree of a plant without a station. That it lists neither
+the page entry nor the setpoint item is the expectation the consumer relies
+on (idm-heatpump-hass issue #809); a capture from such a plant is pending.
+Whether its information page still lists `N2_HWS_INFO` is unknown, and so is
+the tree of a station-2.0 plant. The parameter that would settle it,
+`N2_HOT_WATER_STATION`, is installer-level and not readable with the web PIN.

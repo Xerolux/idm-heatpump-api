@@ -198,6 +198,24 @@ NAVIGATOR10_SETTING_PAGE_TYPES: frozenset[str] = frozenset(
     {"sub", "cparam_sub", "rparam_sub", "kparam_sub"}
 )
 
+# The hot water station ("Warmwasserstation") as the end-user settings tree
+# shows it. The controller's own interface dictionary (assets/translations,
+# read from a live Navigator 10 in December 2026) names the page ``N2_HWS_3``
+# "Warmwasserstation 3.0", defines ``NAVIGATOR10_DHW_SETPOINT_SETTING_NAME`` as
+# the tapping setpoint "in systems with an iDM hot water station", and describes
+# the installer-level parameter ``N2_HOT_WATER_STATION``: it "remains on No" for
+# applications without a hot water station. That parameter is not readable with
+# the web PIN alone, while the station's flow (B108), flow switch (B1) and pump
+# (M22) rows are listed whether or not a station is installed, and an idle
+# station reads like a missing one (0.0 l/min, switch off, output off). The
+# tree is the answer a plain PIN session gets: a station plant lists the page
+# entry ``N2_HWS_3`` below ``N2_DHW_HEATING``. The prefix also matches the
+# station's info entry ``N2_HWS_INFO`` in the information page; whether a plant
+# without a station lists that entry is not known, so a consumer that asks for
+# the station itself matches page entries (types in
+# ``NAVIGATOR10_SETTING_PAGE_TYPES``) or the setpoint item, not the info entry.
+NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX = "N2_HWS_"
+
 _NAVIGATOR10_STATUS_REQUEST = {
     "controller": "status",
     "command": "overview",
@@ -1927,6 +1945,44 @@ class IdmWebSettingPage:
 
 
 @dataclass(frozen=True)
+class IdmWebSettingsTree:
+    """Every page of the end-user settings tree that one read-only walk reached.
+
+    ``pages`` holds each page the controller listed, with its items. Page
+    entries are items too, so a page this access level cannot open is still
+    present by name in its parent's items. ``unreachable`` names the page IDs
+    the controller refused and ``truncated`` is True when the page budget ended
+    the walk early. A consumer that concludes something from the *absence* of
+    an item has to check :attr:`complete` first. The tree of one firmware and
+    plant does not change during a session, and no value is part of it, see
+    :class:`IdmWebSettingItem`.
+    """
+
+    pages: tuple[IdmWebSettingPage, ...] = ()
+    unreachable: tuple[str, ...] = ()
+    truncated: bool = False
+
+    @property
+    def complete(self) -> bool:
+        """True when the walk listed every page it could reach."""
+        return not self.truncated
+
+    def items(self) -> tuple[IdmWebSettingItem, ...]:
+        """Return every listed item, page entries included, in tree order."""
+        return tuple(item for page in self.pages for item in page.items)
+
+    def find_item(self, name: str) -> IdmWebSettingItem | None:
+        """Return the first item with exactly this name, or ``None``."""
+        wanted = str(name).strip()
+        return next((item for item in self.items() if item.name == wanted), None)
+
+    def has_item_named(self, prefix: str) -> bool:
+        """Return whether any listed item's name starts with ``prefix``."""
+        wanted = str(prefix).strip()
+        return any(item.name is not None and item.name.startswith(wanted) for item in self.items())
+
+
+@dataclass(frozen=True)
 class IdmWebSettingParameter:
     """One parameter of the Navigator 10 settings tree.
 
@@ -2959,9 +3015,9 @@ class IdmNavigator10WebClient:
         self._last_reconnect_monotonic: float | None = None
         self._reconnect_attempts = 0
         self._cached_data: IdmWebData | None = None
-        # Results of find_setting_item(), keyed by item name. The settings tree
-        # of one firmware and plant does not change during a session.
-        self._setting_item_cache: dict[str, IdmWebSettingItem | None] = {}
+        # The settings tree of one firmware and plant does not change during a
+        # session, so the first complete walk (read_settings_tree) is kept.
+        self._settings_tree: IdmWebSettingsTree | None = None
         self._closed = False
         self._lock = asyncio.Lock()
 
@@ -3479,6 +3535,55 @@ class IdmNavigator10WebClient:
             self._require_note_for(error, clean_id)
             raise
 
+    async def read_settings_tree(self, *, max_pages: int = 100) -> IdmWebSettingsTree:
+        """Read the end-user settings tree once, breadth first from the root.
+
+        One ``setting/overview`` frame per page, paced by the client's request
+        delay — 21 pages on the confirmed controller — and strictly read-only.
+        Pages the controller refuses for this access level end their branch and
+        are reported in ``unreachable``. A complete walk is cached for the
+        lifetime of this client, so every later lookup costs no frame; a
+        firmware or plant change needs a fresh client to be seen. A walk that
+        the page budget ends early is returned with ``truncated`` set and not
+        cached. A transport failure or a malformed answer raises and caches
+        nothing.
+        """
+        if max_pages < 1:
+            raise ValueError("max_pages must be at least 1")
+        if self._settings_tree is not None:
+            return self._settings_tree
+        visited: set[str] = set()
+        queue: deque[str] = deque([NAVIGATOR10_SETTINGS_ROOT_ID])
+        pages: list[IdmWebSettingPage] = []
+        unreachable: list[str] = []
+        truncated = False
+        while queue:
+            page_id = queue.popleft()
+            if page_id in visited:
+                continue
+            if len(pages) >= max_pages:
+                truncated = True
+                break
+            visited.add(page_id)
+            try:
+                page = await self.read_setting_overview(page_id)
+            except IdmWebSettingUnavailableError:
+                # A page this access level cannot read ends its branch.
+                unreachable.append(page_id)
+                await self._pace_setting_walk(queue)
+                continue
+            pages.append(page)
+            await self._pace_setting_walk(queue)
+            for item in page.items:
+                if item.type in NAVIGATOR10_SETTING_PAGE_TYPES and item.setting_id not in visited:
+                    queue.append(item.setting_id)
+        tree = IdmWebSettingsTree(
+            pages=tuple(pages), unreachable=tuple(unreachable), truncated=truncated
+        )
+        if tree.complete:
+            self._settings_tree = tree
+        return tree
+
     async def find_setting_item(
         self, name: str, *, max_pages: int = 100
     ) -> IdmWebSettingItem | None:
@@ -3486,49 +3591,15 @@ class IdmNavigator10WebClient:
 
         Numeric settings-tree IDs belong to one firmware and plant; the name
         the tree lists (``N2_HOT_WATER_DESIRED_TEMP``) is what identifies a
-        parameter. The walk reads the tree breadth first from the root with
-        ``setting/overview``, descends into page items only and stops at the
-        first item with that name. It is read-only — the whole end-user tree
-        is 21 pages on the confirmed controller, paced by the client's request
-        delay — and its result is cached for the lifetime of this client, so a
-        firmware or plant change needs a fresh client to be seen. ``None`` when
-        no reachable page lists the name.
+        parameter. The item is taken from :meth:`read_settings_tree`, so the
+        walk costs frames once per client and is shared with every other
+        lookup. ``None`` when no reachable page lists the name.
         """
         clean_name = str(name).strip()
         if not clean_name:
             raise ValueError("name must not be empty")
-        if max_pages < 1:
-            raise ValueError("max_pages must be at least 1")
-        if clean_name in self._setting_item_cache:
-            return self._setting_item_cache[clean_name]
-        visited: set[str] = set()
-        queue: deque[str] = deque([NAVIGATOR10_SETTINGS_ROOT_ID])
-        found: IdmWebSettingItem | None = None
-        pages = 0
-        while queue and pages < max_pages:
-            page_id = queue.popleft()
-            if page_id in visited:
-                continue
-            visited.add(page_id)
-            try:
-                page = await self.read_setting_overview(page_id)
-            except IdmWebSettingUnavailableError:
-                # A page this access level cannot read ends its branch.
-                await self._pace_setting_walk(queue)
-                continue
-            pages += 1
-            await self._pace_setting_walk(queue)
-            for item in page.items:
-                if item.name == clean_name:
-                    found = item
-                    break
-            if found is not None:
-                break
-            for item in page.items:
-                if item.type in NAVIGATOR10_SETTING_PAGE_TYPES and item.setting_id not in visited:
-                    queue.append(item.setting_id)
-        self._setting_item_cache[clean_name] = found
-        return found
+        tree = await self.read_settings_tree(max_pages=max_pages)
+        return tree.find_item(clean_name)
 
     async def read_dhw_setpoint_setting(self) -> IdmWebSettingParameter:
         """Read the hot-water setpoint definition wherever this controller keeps it.
