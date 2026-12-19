@@ -480,6 +480,12 @@
       "hass_integration_version": "0.34.0",
       "status": "hardware-verified",
       "notes": "Navigator 10 settings tree: IdmWebSettingUnavailableError classifies the controller's setting error notes, read_setting_overview() lists the end-user tree (setting/overview from the root -1), find_setting_item() locates an item by parameter name and read_dhw_setpoint_setting() reads the FW030 definition wherever the plant keeps it. Verified read-only on one Navigator 10 (jsonVersion 11, December 2026): 21 pages, the three notes, the by-name lookup, and the hot-water setpoint read through integration 0.34.0's own web poll. Same Modbus map and write frames as 2.20.0."
+    },
+    {
+      "api_version": "2.22.0",
+      "hass_integration_version": "0.34.1",
+      "status": "hardware-verified",
+      "notes": "Settings tree as one read: read_settings_tree() walks the end-user tree once and returns an IdmWebSettingsTree (pages, unreachable page IDs, truncated flag) that is cached per client and shared with find_setting_item(). NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX names the hot water station page family; the controller's own interface dictionary defines the tapping setpoint for systems with an iDM hot water station. Verified read-only on one Navigator 10 with a station (jsonVersion 11, December 2026): 21 pages, station page entry and setpoint item present. No Modbus map or write-frame change."
     }
   ]
 }

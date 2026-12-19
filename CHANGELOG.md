@@ -22,6 +22,21 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.22.0] - 2026-12-19
+
+The settings-tree walk is now a public read that returns every page at once, and the tree tells a hot water station apart from a storage-tank plant: the answer a consumer needs to stop exposing station values on plants that have no station (idm-heatpump-hass issue #809).
+
+### Added
+
+- `IdmNavigator10WebClient.read_settings_tree()` walks the end-user settings tree once, breadth first from the root, and returns an `IdmWebSettingsTree`: every listed page with its items, the page IDs the controller refused in `unreachable`, and `truncated` when the page budget ended the walk early. `complete`, `items()`, `find_item(name)` and `has_item_named(prefix)` read it. A complete walk is cached for the lifetime of the client, so every later lookup costs no frame; a truncated, failed or malformed walk caches nothing.
+- `NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX` (`N2_HWS_`). The controller's own interface dictionary, read from a live Navigator 10 in December 2026, names the page `N2_HWS_3` "Warmwasserstation 3.0", defines `NAVIGATOR10_DHW_SETPOINT_SETTING_NAME` as the tapping setpoint "in systems with an iDM hot water station", and describes the installer-level parameter `N2_HOT_WATER_STATION` as remaining on "No" for applications without a station. That parameter is not readable with the web PIN alone. The station's flow, flow switch and pump rows (B108, B1, M22) are listed whether or not a station is installed, and an idle station reads like a missing one (0.0 l/min, switch off, output off).
+
+### Changed
+
+- `find_setting_item()` takes the item from `read_settings_tree()`. The lookup lists the whole tree instead of stopping at the found item (21 pages instead of 18 on the confirmed controller) and, like every other lookup, costs frames only once per client.
+
+No register, frame or write change. The previous stable package is 2.21.0 for consumers that need to roll back.
+
 ## [2.21.0] - 2026-12-18
 
 The Navigator 10 web client now tells the controller's own "not found", "not a parameter" and "not accessible" answers apart from malformed responses, lists the end-user settings tree, and finds the hot-water setpoint by name when a plant does not serve it under the confirmed numeric ID.
