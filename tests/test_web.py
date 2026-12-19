@@ -1573,3 +1573,19 @@ async def test_nav20_spa_shell_is_detection_error_not_rejected_pin() -> None:
     client = IdmNavigator20WebClient("192.0.2.10", "1234", session=FakeHttpSession(responses))
     with pytest.raises(IdmWebResponseError, match="detection failed"):
         await client.read_data()
+
+
+def test_flow_pump_rows_do_not_identify_a_station_or_overwrite_each_other() -> None:
+    """Both Navigator 10 menus serve M73 even with a hidden station setting."""
+    for label in ("[REDACTED]", "Pump"):
+        values = {}
+        for page, number, unit in (("4775", 1, ""), ("4782", 53, "%"), ("4789", 100, "")):
+            row = f"<tr><td>M73</td><td>{label}</td><td>{number}</td><td>{unit}</td></tr>"
+            detail = {"id": page, "value": f'<table id="idm_info">{row}</table>'}
+            values.update(parse_navigator_setting_response(json.dumps({"settingDetail": detail})))
+        assert {k: v.numeric_value for k, v in values.items()} == {
+            "flow_pump_on": 1,
+            "flow_pump_percentage": 53,
+            "flow_pump_output": 100,
+        }
+        assert values["flow_pump_percentage"].unit == "%"

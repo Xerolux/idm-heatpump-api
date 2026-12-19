@@ -486,6 +486,12 @@
       "hass_integration_version": "0.34.1",
       "status": "hardware-verified",
       "notes": "Settings tree as one read: read_settings_tree() walks the end-user tree once and returns an IdmWebSettingsTree (pages, unreachable page IDs, truncated flag) that is cached per client and shared with find_setting_item(). NAVIGATOR10_HOT_WATER_STATION_NAME_PREFIX names the hot water station page family; the controller's own interface dictionary defines the tapping setpoint for systems with an iDM hot water station. Verified read-only on one Navigator 10 with a station (jsonVersion 11, December 2026): 21 pages, station page entry and setpoint item present. No Modbus map or write-frame change."
+    },
+    {
+      "api_version": "2.23.0",
+      "hass_integration_version": "0.35.0",
+      "status": "tested",
+      "notes": "HTTP flow targets, DHW and circuit A heating setpoints, and structured Pro room evidence. Checked against sanitized capture projections and integration tests. No write changes."
     }
   ]
 }

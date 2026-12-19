@@ -35,6 +35,7 @@ def test_structured_temperatures_use_existing_sensor_names() -> None:
         "return_temperature": 31.25,
         "outside_air_temperature": -4.5,
         "flow_temp_HK_B": 28.75,
+        "flow_setpoint_HK_B": 35,
         "room_temperature_HK_B": 19.25,
     }
     assert all(value.unit == "°C" for value in values.values())
@@ -142,3 +143,63 @@ async def test_read_data_uses_the_json_parser(monkeypatch: pytest.MonkeyPatch) -
     assert result.values["flow_temperature"].numeric_value == 37.5
     assert "/data/heatpump.php" in result.raw_responses
     request.assert_awaited_once_with("GET", "/data/heatpump.php")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "room_id, configured",
+    [("ZR0102NAME", True), ("ZR1008NAME", True), ("ZR0000NAME", False), ("", False)],
+)
+async def test_pro_zone_evidence_is_separate_from_http_generation(
+    room_id: str, configured: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = {"edesc": "_ZRNAME", "id": room_id, "value": "Private room"}
+    group = {"edesc": "_NAVIGATOR_PRO", "items": [room] if room_id else []}
+    labels = {"edesc": "_HC_ROOM_DESCRIPTION", "items": [group]}
+    settings = [{"edesc": "_GENERAL_SETTINGS", "items": [labels], "name": "Navigator Pro"}]
+    circuits = [
+        {"hk": "A", "flow": {"temperatures": {"act": "34.5", "set": "33.0"}}},
+        {"hk": "C", "flow": {"temperatures": {"act": "28", "set": "27.5"}}},
+    ]
+    client = IdmNavigator20WebClient("192.0.2.10", "example-pin", session=object())
+    client._data_paths = ("/data/settings.php", "/data/heatpump.php")
+    frames = [json.dumps(settings), json.dumps({"hk": circuits})]
+    monkeypatch.setattr(client, "_request_text", AsyncMock(side_effect=frames))
+    data = await client.read_data(include_raw=False)
+    assert data.navigator_pro_zones_observed is configured
+    assert data.navigator_version == "Navigator 2.0"
+    assert not data.raw_responses and "Private room" not in repr(data)
+    assert data.get_numeric("flow_temp_HK_A") == 34.5
+    assert data.get_numeric("flow_setpoint_HK_A") == 33
+    assert data.get_numeric("flow_setpoint_HK_C") == 27.5
+    assert data.get_numeric("flow_setpoint_HK_B") is None
+    assert "nav20_dhw_boost_target" not in data.values
+    assert "nav20_hc_a_cooling_normal_setpoint" not in data.values
+
+
+@pytest.mark.parametrize("target", [True, "NaN", -327.68, 65535, None])
+def test_unusable_or_ambiguous_flow_targets_are_not_bridged(target: object) -> None:
+    circuit = {"hk": "A", "flow": {"temperatures": {"set": target}}}
+    valid = {"hk": "A", "flow": {"temperatures": {"set": 30}}}
+    for circuits in ([circuit], [valid, circuit]):
+        assert "flow_setpoint_HK_A" not in parse_navigator20_response(json.dumps({"hk": circuits}))
+
+
+def test_http_readbacks_keep_dhw_and_heat_targets_separate() -> None:
+    heat = {
+        "normal": {"id": "HKA04", "param": "HKA04", "value": "20.5"},
+        "eco": {"id": "HKA05", "param": "HKA05", "value": 17},
+    }
+    circuit = {"hk": "A", "temperatures": {"heat": heat}}
+    desired = {"id": "FW030", "param": "FW030", "value": 49}
+    payload = {"hk": [circuit], "freshwater": {"temperatures": {"desired": desired}}}
+    parsed = parse_navigator20_response(json.dumps(payload))
+    assert {k: v.numeric_value for k, v in parsed.items()} == {
+        "nav20_dhw_setpoint": 49,
+        "nav20_hc_a_heat_normal_setpoint": 20.5,
+        "nav20_hc_a_heat_eco_setpoint": 17,
+    }
+    desired["id"] = "FW048"
+    heat["normal"]["param"] = "HKA50"
+    heat["eco"]["value"] = 26
+    assert not parse_navigator20_response(json.dumps(payload))

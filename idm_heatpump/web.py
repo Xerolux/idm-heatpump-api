@@ -682,6 +682,9 @@ class IdmWebValueDescription:
 # Readback only. These path/parameter pairs were confirmed together in a
 # Navigator 2.0 capture. Other circuit letters need their own evidence.
 _NAV20_TEMPERATURE_SETTINGS: dict[str, tuple[tuple[str, ...], str, float, float]] = {
+    "nav20_dhw_setpoint": (("freshwater", "temperatures", "desired"), "FW030", 30, 60),
+    "nav20_hc_a_heat_normal_setpoint": (("temperatures", "heat", "normal"), "HKA04", 15, 30),
+    "nav20_hc_a_heat_eco_setpoint": (("temperatures", "heat", "eco"), "HKA05", 10, 25),
     "nav20_dhw_boost_target": (("freshwater", "temperatures", "boost"), "FW048", 55, 75),
     "nav20_hc_a_cooling_normal_setpoint": (("temperatures", "cool", "normal"), "HKA50", 15, 30),
     "nav20_hc_a_cooling_eco_setpoint": (("temperatures", "cool", "eco"), "HKA51", 15, 30),
@@ -756,6 +759,7 @@ class IdmWebData:
     model: NavigatorWebModel
     values: dict[str, IdmWebValue]
     raw_responses: dict[str, str] = field(default_factory=dict)
+    navigator_pro_zones_observed: bool = False
 
     @property
     def simple_values(self) -> dict[str, str]:
@@ -1066,6 +1070,35 @@ def parse_idm_html_table_values(
     return values
 
 
+def _has_pro_zones(raw: str) -> bool:
+    """Recognize configured Pro rooms, never infer a controller from page branding."""
+    try:
+        sections = json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+
+    def children(items: object, key: str) -> list[object]:
+        if not isinstance(items, list):
+            return []
+        return [
+            child
+            for item in items
+            if isinstance(item, dict) and item.get("edesc") == key
+            if isinstance(group := item.get("items"), list)
+            for child in group
+        ]
+
+    general = children(sections, "_GENERAL_SETTINGS")
+    descriptions = children(general, "_HC_ROOM_DESCRIPTION")
+    return any(
+        isinstance(room, dict)
+        and room.get("edesc") == "_ZRNAME"
+        and isinstance(identifier := room.get("id"), str)
+        and re.fullmatch(r"ZR(?:0[1-9]|10)0[1-8]NAME", identifier)
+        for room in children(descriptions, "_NAVIGATOR_PRO")
+    )
+
+
 def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
     """Read legacy HTML and the verified Navigator 2.0 structured JSON schema.
 
@@ -1109,6 +1142,8 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
         numeric = _optional_float(current)
         if numeric is None or not math.isfinite(numeric):
             return
+        if name.startswith("flow_setpoint_HK_") and not -50 <= numeric <= 150:
+            return
         if setting is not None and not minimum <= numeric <= maximum:
             return
         values[name] = IdmWebValue(
@@ -1119,9 +1154,9 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
             numeric_value=numeric,
         )
 
-    boost = "nav20_dhw_boost_target"
-    path, code, minimum, maximum = _NAV20_TEMPERATURE_SETTINGS[boost]
-    temperature(boost, payload, path, (code, minimum, maximum))
+    for key, (path, code, minimum, maximum) in _NAV20_TEMPERATURE_SETTINGS.items():
+        if path[0] == "freshwater":
+            temperature(key, payload, path, (code, minimum, maximum))
 
     temperature("outside_air_temperature", payload, ("out",))
     temperature("flow_temperature", payload, ("system", "temperatures", "hpout"))
@@ -1139,25 +1174,22 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
             if letter in seen:
                 duplicates.add(letter)
                 values.pop(f"flow_temp_HK_{letter}", None)
+                values.pop(f"flow_setpoint_HK_{letter}", None)
                 values.pop(f"room_temperature_HK_{letter}", None)
                 if letter == "A":
-                    for name in (
-                        "nav20_hc_a_cooling_normal_setpoint",
-                        "nav20_hc_a_cooling_eco_setpoint",
-                    ):
-                        values.pop(name, None)
+                    for name in _NAV20_TEMPERATURE_SETTINGS:
+                        if name.startswith("nav20_hc_a_"):
+                            values.pop(name, None)
             if letter in duplicates:
                 continue
             seen.add(letter)
             temperature(f"flow_temp_HK_{letter}", circuit, ("flow", "temperatures", "act"))
+            temperature(f"flow_setpoint_HK_{letter}", circuit, ("flow", "temperatures", "set"))
             temperature(f"room_temperature_HK_{letter}", circuit, ("room", "temperatures", "act"))
             if letter == "A":
-                for name in (
-                    "nav20_hc_a_cooling_normal_setpoint",
-                    "nav20_hc_a_cooling_eco_setpoint",
-                ):
-                    path, code, minimum, maximum = _NAV20_TEMPERATURE_SETTINGS[name]
-                    temperature(name, circuit, path, (code, minimum, maximum))
+                for name, (path, code, minimum, maximum) in _NAV20_TEMPERATURE_SETTINGS.items():
+                    if name.startswith("nav20_hc_a_"):
+                        temperature(name, circuit, path, (code, minimum, maximum))
     return values
 
 
@@ -4140,6 +4172,7 @@ class IdmNavigator20WebClient:
 
         values: dict[str, IdmWebValue] = {}
         raw_responses: dict[str, str] = {}
+        pro_zones = False
         csrf_retried = False
         auth_retried = False
         # Caller may pass a subset of paths; intersect with the endpoints that
@@ -4193,11 +4226,18 @@ class IdmNavigator20WebClient:
                     break
                 if include_raw:
                     raw_responses[path] = text
+                if path == "/data/settings.php":
+                    pro_zones = _has_pro_zones(text)
                 values.update(parse_navigator20_response(text))
         finally:
             self._probe_responses.clear()
 
-        data = IdmWebData(model="Navigator 2.0 Web", values=values, raw_responses=raw_responses)
+        data = IdmWebData(
+            model="Navigator 2.0 Web",
+            values=values,
+            raw_responses=raw_responses,
+            navigator_pro_zones_observed=pro_zones,
+        )
         self._cached_data = data
         self._last_success_monotonic = time.monotonic()
         return data
