@@ -170,7 +170,7 @@ NAVIGATOR10_SYSTEM_MODE_AWAY = 2
 NAVIGATOR10_SYSTEM_MODE_HOLIDAY = 3
 NAVIGATOR10_SYSTEM_MODE_HOT_WATER_ONLY = 4
 NAVIGATOR10_SYSTEM_MODE_HEATING_COOLING_ONLY = 5
-NAVIGATOR10_WRITABLE_SYSTEM_MODES = frozenset(range(0, 6))
+NAVIGATOR10_WRITABLE_SYSTEM_MODES = frozenset(range(6))
 
 # Domestic-hot-water setpoint (tap temperature). The settings-tree item and
 # its system.freshwater parameter alias were confirmed on a live Navigator 10
@@ -466,6 +466,7 @@ _PASSWORD_INPUT_RE = re.compile(
     r'<input\b[^>]*(?:type=["\']password["\']|name=["\'](?:pin|password|pass)["\'])',
     re.IGNORECASE,
 )
+_HOST_LABEL_RE = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?")
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -510,12 +511,10 @@ def _format_url_host(host: str) -> str:
             raise ValueError(f"Invalid host: {host!r}") from None
         labels = candidate.rstrip(".").split(".")
         if any(
-            not label
-            or len(label) > 63
-            or re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?", label) is None
+            not label or len(label) > 63 or _HOST_LABEL_RE.fullmatch(label) is None
             for label in labels
         ):
-            raise ValueError(f"Invalid host: {host!r}")
+            raise ValueError(f"Invalid host: {host!r}") from None
         return candidate
 
     if bracketed and address.version != 6:
@@ -1032,6 +1031,8 @@ def parse_idm_html_table_values(
     section_id: str | None = None,
 ) -> dict[str, IdmWebValue]:
     """Parse IDM HTML table rows into stable value names."""
+    if "<tr" not in html.lower():
+        return {}
     parser = _TableParser()
     parser.feed(html)
     mapping = name_map or SENSOR_NAME_MAP
@@ -2777,12 +2778,16 @@ def parse_navigator_statistic_series_response(
             rows.append(IdmWebStatisticRow(date=date, values=values))
         rows.sort(key=lambda row: row.date)
         break
-    type_dict: dict[str, str] = {}
     raw_type_dict = data.get("typeDict")
-    if isinstance(raw_type_dict, dict):
-        for key, value in raw_type_dict.items():
-            if isinstance(key, str) and isinstance(value, str):
-                type_dict[key] = value
+    type_dict: dict[str, str] = (
+        {
+            key: value
+            for key, value in raw_type_dict.items()
+            if isinstance(key, str) and isinstance(value, str)
+        }
+        if isinstance(raw_type_dict, dict)
+        else {}
+    )
     name = detail.get("name")
     return IdmWebStatisticSeries(
         name=name if isinstance(name, str) else None,

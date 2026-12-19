@@ -130,7 +130,7 @@ helpers return `None` when no PIN is set, so Modbus-only operation continues:
 ```python
 from idm_heatpump import web_pin_configured, create_optional_navigator10_web_client
 
-print(web_pin_configured(None))   # False
+print(web_pin_configured(None))  # False
 web = create_optional_navigator10_web_client("192.168.1.100", None)  # returns None
 ```
 

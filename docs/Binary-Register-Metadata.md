@@ -9,9 +9,9 @@ from idm_heatpump import get_binary_register_metadata
 
 metadata = get_binary_register_metadata("hp_sum_alarm")
 if metadata is not None:
-    print(metadata.on_values)    # (1,)
-    print(metadata.off_values)   # (0,)
-    print(metadata.device_class) # "problem"
+    print(metadata.on_values)  # (1,)
+    print(metadata.off_values)  # (0,)
+    print(metadata.device_class)  # "problem"
 ```
 
 ## Fields

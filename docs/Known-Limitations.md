@@ -46,9 +46,9 @@ cyclically (every 10 minutes) to stay active. Successful writes refresh an
 in-memory heartbeat deadline. Consumers can inspect the state:
 
 ```python
-client.get_active_cyclic_writes()    # name -> deadline monotonic timestamp
-client.get_expired_cyclic_writes()   # names whose deadline has passed
-client.reset_cyclic_write_state()    # clear on shutdown/reload
+client.get_active_cyclic_writes()  # name -> deadline monotonic timestamp
+client.get_expired_cyclic_writes()  # names whose deadline has passed
+client.reset_cyclic_write_state()  # clear on shutdown/reload
 ```
 
 ## Write safety
@@ -79,7 +79,7 @@ PIN, the factory helpers return `None` and only Modbus operation continues:
 ```python
 from idm_heatpump import web_pin_configured, create_optional_navigator10_web_client
 
-web_pin_configured(None)                       # False
+web_pin_configured(None)  # False
 create_optional_navigator10_web_client(h, None)  # returns None
 ```
 

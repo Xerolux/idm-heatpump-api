@@ -28,6 +28,7 @@ Home Assistant integration.
 import asyncio
 from idm_heatpump import IdmModbusClient, build_register_map
 
+
 async def main():
     client = IdmModbusClient("192.168.1.100")
     await client.connect()
@@ -37,6 +38,7 @@ async def main():
     for name, value in sorted(values.items()):
         print(f"{name}: {value}")
     await client.disconnect()
+
 
 asyncio.run(main())
 ```
