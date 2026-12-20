@@ -22,6 +22,12 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.24.0] - 2026-12-20
+
+### Added
+
+- `simulate_write()` and `write_register()` accept `allow_sentinel=True`, which lets a register's own declared `sentinel_values` pass the min/max range and enum checks. The sentinel of a writable input is the device's documented "unused / not configured" answer and lies outside the valid range (the Navigator 10 external room temperature at 1650 answers -1.0, valid values are 15-30 °C), so the range check refused it. idm-heatpump-hass writes that sentinel when every source of a forwarded room temperature is unavailable, and the write was blocked on every forwarding interval since that feature existed (idm-heatpump-hass issue #819). The flag relaxes nothing else: the datatype default behind `effective_sentinel_values` is not a declared sentinel, and writable state, datatype, finite and integer rules, `exclude_from_write` and the EEPROM write pacing still apply. A refused declared sentinel now names the flag in its error message. No register map or wire-format change.
+
 ## [2.23.0] - 2026-12-19
 
 ### Added

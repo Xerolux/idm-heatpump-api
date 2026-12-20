@@ -65,9 +65,9 @@ Validates a non-empty `host`, `port` in 1–65535, `slave_id` in 1–247,
 
 | Method | Description |
 |--------|-------------|
-| `async write_register(reg: RegisterDef, value: Any, *, allow_custom_register: bool = False) -> None` | Validate, encode, and write a single register. Without the bypass, the register has to be the detected model's own data point: same name, address, register type, and datatype as in `build_register_map(model_info=...)`. `allow_custom_register=True` skips that model check for an explicitly constructed register; datatype, numeric, and write-metadata validation still apply. Expose the bypass only behind an explicit advanced-user risk acknowledgement. |
+| `async write_register(reg: RegisterDef, value: Any, *, allow_custom_register: bool = False, allow_sentinel: bool = False) -> None` | Validate, encode, and write a single register. Without the bypass, the register has to be the detected model's own data point: same name, address, register type, and datatype as in `build_register_map(model_info=...)`. `allow_custom_register=True` skips that model check for an explicitly constructed register; datatype, numeric, and write-metadata validation still apply. Expose the bypass only behind an explicit advanced-user risk acknowledgement. `allow_sentinel=True` lets the register's own declared `sentinel_values` pass the range and enum checks, for a deliberate "back to no value" write on a writable input; every other check still applies. |
 | `async set_value(key: str, value: Any, *, dry_run: bool = False) -> WriteSafetyResult` | Safe key-based write. `dry_run=True` validates and encodes without sending. |
-| `simulate_write(reg: RegisterDef \| str, value: Any, *, dry_run: bool = True, allow_custom_register: bool = False) -> WriteSafetyResult` | Validate and encode a write without necessarily sending it. `reg` may be a `RegisterDef` or a registry key. |
+| `simulate_write(reg: RegisterDef \| str, value: Any, *, dry_run: bool = True, allow_custom_register: bool = False, allow_sentinel: bool = False) -> WriteSafetyResult` | Validate and encode a write without necessarily sending it. `reg` may be a `RegisterDef` or a registry key. `allow_custom_register` and `allow_sentinel` mean what `write_register()` documents. |
 
 ### Codec
 

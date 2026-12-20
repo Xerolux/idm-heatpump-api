@@ -207,6 +207,29 @@ acknowledgement. This bypasses model-map membership alone; writable state,
 datatype, finite/integer rules, ranges, enums and excluded values remain
 validated. Normal entity writes must never enable this flag.
 
+### Declared sentinel writes (2.24.0)
+
+A register's `sentinel_values` are the values the device answers for "unused /
+not configured". On a writable input that state lies outside the range of
+valid values: the Navigator 10 external room temperature at 1650 answers
+`-1.0` when nothing is supplied, while valid values are 15-30 °C. The default
+range check refuses the sentinel as it refuses any other out-of-range value.
+
+A consumer that deliberately returns such an input to "no value" — for
+example when every source of a forwarded room temperature is unavailable —
+passes `allow_sentinel=True` to `simulate_write()` or `write_register()`. The
+flag relaxes exactly two checks for exactly one value: the register's own
+declared sentinel passes the min/max range and the enum membership. The
+datatype default behind `effective_sentinel_values` is not a declared
+sentinel and never becomes writable this way. Writable state, datatype,
+finite/integer rules, `exclude_from_write` and the EEPROM write pacing all
+still apply, so the flag never turns an EEPROM-sensitive register into a
+freely writable one. A refused declared sentinel names the flag in its error
+message.
+
+Normal value writes must never enable this flag; use it only for a documented
+"back to no value" action on a writable input.
+
 Imports from implementation modules such as `idm_heatpump.client` and
 `idm_heatpump.registers` are tolerated for internal tests and local debugging,
 but they are not the preferred consumer contract.

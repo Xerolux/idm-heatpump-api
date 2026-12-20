@@ -239,6 +239,29 @@ Tests must model request-sensitive overlapping values where one exact request
 can return a float and another overlapping request can return a different
 logical UCHAR value.
 
+## Write safety: declared sentinel of a writable input (2026-12-20)
+
+The July 2026 capture below shows the controller answering `-1.0` at 1650
+(heating-circuit A external room temperature) and 1692 (external humidity)
+when no value is supplied; valid values for both inputs start above that
+sentinel, which the register map declares as `sentinel_values`. Returning
+such an input to "no value" therefore means writing the sentinel, which is
+what idm-heatpump-hass does when every source of a forwarded room
+temperature is unavailable. The range check refused that write as it refuses
+any out-of-range value, on every forwarding interval since that feature
+existed.
+
+`simulate_write()` and `write_register()` accept `allow_sentinel=True` for
+exactly this case: the register's own declared `sentinel_values` pass the
+range and enum checks, and nothing else is relaxed. The datatype default
+behind `effective_sentinel_values` is a read-side classification and never
+becomes writable this way; `exclude_from_write` and the EEPROM write pacing
+still apply.
+
+Evidence for the write itself is limited: no hardware capture of a sentinel
+write exists at this point. The read side above is what shows the controller
+treating the sentinel as the input's "no value" state.
+
 ## Navigator 10 unavailable-sentinel capture (2026-07-10)
 
 A read-only hardware capture from a Navigator 10 controller verified the

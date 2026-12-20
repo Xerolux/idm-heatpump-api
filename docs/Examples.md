@@ -110,6 +110,25 @@ custom = RegisterDef(
 await client.write_register(custom, 1, allow_custom_register=True)
 ```
 
+## Return a writable input to "no value"
+
+A register's declared sentinel is the device's own "unused / not configured"
+answer, and it lies outside the valid range. Pass `allow_sentinel=True` only
+for a deliberate return of an input to that state; every ordinary value,
+including values near the sentinel, is still validated.
+
+```python
+from idm_heatpump.registers import get_register
+
+reg = get_register("hc_a_ext_room_temp", model_info=model_info)  # or without a model for circuit A
+
+# Range violation, refused as before; a declared sentinel names the opt-in in the message.
+client.simulate_write(reg, -1.0)  # ValueError: ... is below minimum 15; ...
+
+# The declared sentinel (-1.0) of this register, on request.
+await client.write_register(reg, float(reg.sentinel_values[0]), allow_sentinel=True)
+```
+
 ## Inspect model detection details
 
 ```python
