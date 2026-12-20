@@ -152,6 +152,7 @@ The library provides fine-grained control for advanced scenarios:
 - `client.set_value("dhw_setpoint", 48, dry_run=True)`: Validate and encode a write **without sending** it. Returns a `WriteSafetyResult`.
 - `client.simulate_write(reg, value, dry_run=True)`: Lower-level validation/encoding of a `RegisterDef` or key; also returns `WriteSafetyResult`.
 - `client.write_register(custom_reg, value, allow_custom_register=True)`: Explicit advanced escape hatch for user-authorized raw writes. Model-map membership is skipped, but datatype and value-safety validation remains active.
+- `client.write_register(reg, sentinel, allow_sentinel=True)`: Returns a writable input to the device's "no value" state by writing the register's own declared sentinel, which lies outside the valid range. Only that one value passes the range and enum checks; everything else is still validated.
 - `client.probe_register(address=1850, count=2)`: Probe a single register without affecting failure tracking.
 - `client.force_reconnect()`: Hard-close the current TCP connection and open a fresh one.
 - `client.get_diagnostics()`: Return an `IdmClientDiagnostics` snapshot (navigator type, connection state, firmware, last error, permanently-failed and batch-unsafe registers, connection-suspect flag).

@@ -1572,6 +1572,7 @@ class IdmModbusClient:
         value: Any,
         *,
         allow_custom_register: bool = False,
+        allow_sentinel: bool = False,
     ) -> None:
         """Write a single register after validation, auto-connecting if needed.
 
@@ -1579,6 +1580,13 @@ class IdmModbusClient:
         an explicitly constructed register. Datatype, numeric and write
         metadata validation still apply. Consumers must expose this only behind
         an explicit advanced-user risk acknowledgement.
+
+        ``allow_sentinel`` lets the register's own declared ``sentinel_values``
+        pass the min/max range check, and nothing else: the sentinel of a
+        writable input is the device's documented "unused / not configured"
+        state, which lies outside the range of valid values. Every other
+        check still applies. Consumers pass it only for a deliberate return
+        of an input to that state; normal value writes must never enable it.
         """
         # dry_run=False labels the internal safety plan honestly: a real write
         # follows below, even though the plan itself is never returned.
@@ -1587,6 +1595,7 @@ class IdmModbusClient:
             value,
             dry_run=False,
             allow_custom_register=allow_custom_register,
+            allow_sentinel=allow_sentinel,
         )
         await self._send_write(reg, plan)
 
@@ -1651,8 +1660,13 @@ class IdmModbusClient:
         *,
         dry_run: bool = True,
         allow_custom_register: bool = False,
+        allow_sentinel: bool = False,
     ) -> WriteSafetyResult:
-        """Validate and encode a write without necessarily sending it."""
+        """Validate and encode a write without necessarily sending it.
+
+        ``allow_custom_register`` and ``allow_sentinel`` mean what
+        :meth:`write_register` documents for them.
+        """
         register = self._get_register_by_key(reg) if isinstance(reg, str) else reg
         if not register.writable:
             raise ValueError(f"Register '{register.name}' is read-only")
@@ -1660,6 +1674,7 @@ class IdmModbusClient:
             register,
             value,
             validate_model=not allow_custom_register,
+            allow_sentinel=allow_sentinel,
         )
         encoded = tuple(self.encode_value(value, register))
         return WriteSafetyResult(register, value, encoded, dry_run=dry_run)
@@ -1698,6 +1713,7 @@ class IdmModbusClient:
         value: Any,
         *,
         validate_model: bool = True,
+        allow_sentinel: bool = False,
     ) -> None:
         if validate_model:
             self._validate_model_availability(reg)
@@ -1737,10 +1753,25 @@ class IdmModbusClient:
                 f"Value {value} for '{reg.name}' is not writable (excluded values: {reg.exclude_from_write})"
             )
 
+        # Only the register's own declaration counts. The datatype default
+        # behind ``effective_sentinel_values`` is a read-side classification
+        # and never makes a value writable.
+        if allow_sentinel and comparable_value in reg.sentinel_values:
+            return self._validate_write_class(reg)
+
+        sentinel_hint = (
+            "; it is the register's declared sentinel and passes only with allow_sentinel=True"
+            if comparable_value in reg.sentinel_values
+            else ""
+        )
         if reg.min_val is not None and comparable_value < reg.min_val:
-            raise ValueError(f"Value {value} for '{reg.name}' is below minimum {reg.min_val}")
+            raise ValueError(
+                f"Value {value} for '{reg.name}' is below minimum {reg.min_val}{sentinel_hint}"
+            )
         if reg.max_val is not None and comparable_value > reg.max_val:
-            raise ValueError(f"Value {value} for '{reg.name}' exceeds maximum {reg.max_val}")
+            raise ValueError(
+                f"Value {value} for '{reg.name}' exceeds maximum {reg.max_val}{sentinel_hint}"
+            )
 
         if reg.enum_options is not None:
             enum_value = int(comparable_value)
@@ -1750,6 +1781,10 @@ class IdmModbusClient:
                     f"({sorted(reg.enum_options)})"
                 )
 
+        self._validate_write_class(reg)
+
+    def _validate_write_class(self, reg: RegisterDef) -> None:
+        """Apply the EEPROM write pacing that follows the value checks."""
         if reg.write_class is WriteClass.EEPROM:
             if reg.name in self._eeprom_writes_in_flight:
                 raise ValueError(

@@ -1152,6 +1152,126 @@ def test_custom_write_requires_explicit_model_validation_bypass() -> None:
     assert plan.encoded_registers == (42,)
 
 
+def _navigator10_client_with_fake_transport() -> tuple[IdmModbusClient, FakeModbusTransport]:
+    """A client that already knows it talks to a Navigator 10 with one heating circuit."""
+    transport = FakeModbusTransport()
+    client = IdmModbusClient("127.0.0.1", transport=transport)
+    client._model_info = IdmModelInfo(
+        model_name=MODEL_NAVIGATOR_10,
+        active_heating_circuits=["A"],
+        zone_modules=0,
+        has_solar=False,
+        has_isc=False,
+        has_pv=False,
+        has_cascade=False,
+    )
+    return client, transport
+
+
+def test_declared_sentinel_is_writable_only_on_explicit_request() -> None:
+    """A register's declared "no value" sentinel lies outside its valid range.
+
+    The Navigator 10 external room temperature at 1650 answers -1.0 when nothing
+    is supplied, while valid values are 15-30 degrees (hardware capture in
+    docs/Register-Map-Invariants.md). The range check refused that value, which
+    blocked the write idm-heatpump-hass makes when every source of a heating
+    circuit is unavailable, on every forwarding interval.
+    """
+    client, transport = _navigator10_client_with_fake_transport()
+    reg = get_register("hc_a_ext_room_temp", model_info=client._model_info)
+    assert reg.sentinel_values == (-1.0,)
+    encoded_sentinel = client.encode_value(-1.0, reg)
+
+    with pytest.raises(ValueError, match="below minimum"):
+        client.simulate_write(reg, -1.0)
+    with pytest.raises(ValueError, match="below minimum"):
+        asyncio.run(client.write_register(reg, -1.0))
+    assert transport.write_calls == []
+
+    plan = client.simulate_write(reg, -1.0, allow_sentinel=True)
+
+    assert list(plan.encoded_registers) == encoded_sentinel
+    asyncio.run(client.write_register(reg, -1.0, allow_sentinel=True))
+    assert transport.write_calls == [(1650, encoded_sentinel)]
+
+    # The refusal of a declared sentinel names the opt-in, so a consumer that
+    # meets it in a log can tell a range violation from a blocked sentinel.
+    with pytest.raises(ValueError, match="below minimum 15; .*allow_sentinel=True"):
+        client.simulate_write(reg, -1.0)
+    with pytest.raises(ValueError, match="below minimum 15$"):
+        client.simulate_write(reg, 14.0)
+
+
+def test_allow_sentinel_relaxes_the_range_check_for_the_declared_value_only() -> None:
+    client, transport = _navigator10_client_with_fake_transport()
+    reg = get_register("hc_a_ext_room_temp", model_info=client._model_info)
+
+    # Ordinary out-of-range values stay refused, sentinel or not.
+    for value, match in (
+        (14.0, "below minimum"),
+        (-0.5, "below minimum"),
+        (31.0, "exceeds maximum"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            client.simulate_write(reg, value, allow_sentinel=True)
+
+    # The datatype default is a read-side heuristic, not a declared sentinel.
+    undeclared = RegisterDef(
+        1650, DataType.FLOAT, "undeclared", writable=True, min_val=15, max_val=30
+    )
+    with pytest.raises(ValueError, match="below minimum"):
+        client.simulate_write(undeclared, -1.0, allow_custom_register=True, allow_sentinel=True)
+
+    # An excluded value stays excluded.
+    excluded = RegisterDef(
+        1200,
+        DataType.UCHAR,
+        "excluded",
+        writable=True,
+        min_val=10,
+        max_val=30,
+        sentinel_values=(255,),
+        exclude_from_write={255},
+        register_type=RegisterType.HOLDING,
+    )
+    with pytest.raises(ValueError, match="not writable"):
+        client.simulate_write(excluded, 255, allow_custom_register=True, allow_sentinel=True)
+
+    # The enum check still applies to every value that is not the declared sentinel.
+    enum_reg = RegisterDef(
+        1200,
+        DataType.UCHAR,
+        "enum_reg",
+        writable=True,
+        min_val=10,
+        max_val=30,
+        sentinel_values=(0,),
+        enum_options={10: "eco", 20: "normal", 30: "comfort"},
+        register_type=RegisterType.HOLDING,
+    )
+    with pytest.raises(ValueError, match="not a supported option"):
+        client.simulate_write(enum_reg, 15, allow_custom_register=True, allow_sentinel=True)
+    plan = client.simulate_write(enum_reg, 0, allow_custom_register=True, allow_sentinel=True)
+    assert plan.encoded_registers == (0,)
+
+    # Read-only stays read-only.
+    with pytest.raises(ValueError, match="read-only"):
+        client.simulate_write(
+            get_register("outdoor_temp", model_info=client._model_info), -1.0, allow_sentinel=True
+        )
+
+    # EEPROM pacing guards a declared sentinel write like any other.
+    eeprom_reg = get_register("hc_a_room_setpoint_cool_normal", model_info=client._model_info)
+    assert eeprom_reg.sentinel_values == (0.0,)
+    asyncio.run(client.write_register(eeprom_reg, 0.0, allow_sentinel=True))
+    with pytest.raises(ValueError, match="written too recently"):
+        asyncio.run(client.write_register(eeprom_reg, 0.0, allow_sentinel=True))
+
+    assert transport.write_calls == [
+        (eeprom_reg.address, list(client.encode_value(0.0, eeprom_reg)))
+    ]
+
+
 def test_write_register_rejects_same_name_and_address_with_another_datatype() -> None:
     """A register is the model's data point only when its request shape matches too.
 

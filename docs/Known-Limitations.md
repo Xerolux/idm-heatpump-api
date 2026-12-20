@@ -53,6 +53,13 @@ documented sentinels. The `allow_custom_register=True` escape hatch bypasses
 **only** detected-model map membership; all other validation remains active.
 Expose it only behind an explicit advanced-user risk acknowledgement.
 
+A declared sentinel lies outside the valid range of its register (the
+external room temperature answers `-1.0` when nothing is supplied, valid
+values start at 15 °C), so the range check refuses it by default.
+`allow_sentinel=True` on `simulate_write()` and `write_register()` admits the
+register's own declared `sentinel_values`; nothing else is relaxed. Use it
+only for a deliberate "back to no value" write on a writable input.
+
 ## Model detection depends on raw captures
 
 Auto-detection probes capability registers to determine the model, active

@@ -86,6 +86,12 @@ datatype and then interpreted as "unavailable" — they are never clamped or
 discarded at the raw-byte level. Sentinels also participate in batch-value
 validation (see [Data Polling](Data-Update)).
 
+On a writable register a declared sentinel lies outside the valid range, so
+a write of it is refused by default. `allow_sentinel=True` on
+`simulate_write()` and `write_register()` admits exactly the declared value
+for a deliberate return of a writable input to "no value" (2.24.0); see
+[API Contract](API-Contract).
+
 ## Testing register metadata
 
 The test suite validates metadata consistency:
