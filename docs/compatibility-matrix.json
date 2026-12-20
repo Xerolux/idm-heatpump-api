@@ -495,9 +495,9 @@
     },
     {
       "api_version": "2.24.0",
-      "hass_integration_version": "0.35.1",
-      "status": "tested",
-      "notes": "allow_sentinel=True on simulate_write() and write_register(): a register's own declared sentinel_values pass the range and enum checks for a deliberate return of a writable input to 'no value'; every other check, the EEPROM write pacing included, still applies. Lets idm-heatpump-hass hand a heating circuit back to the controller's own regulation when every forwarded room temperature source is unavailable (idm-heatpump-hass issue #819). Covered by unit tests with the fake transport; no hardware capture of a sentinel write yet. No register map or wire-format change."
+      "hass_integration_version": "0.36.0",
+      "status": "hardware-verified",
+      "notes": "allow_sentinel=True on simulate_write() and write_register(): a register's own declared sentinel_values pass the range and enum checks for a deliberate return of a writable input to 'no value'; every other check, the EEPROM write pacing included, still applies. Lets idm-heatpump-hass hand a heating circuit back to the controller's own regulation when every forwarded room temperature source is unavailable (idm-heatpump-hass issue #819). Covered by unit tests with the fake transport and by one guarded hardware write on a Navigator 10 (December 2026): the sentinel written to an external room temperature input that already answered -1.0 was accepted without a Modbus exception, readback unchanged. Not observed: a circuit that uses the GLT room temperature being handed the sentinel while it holds a stale value. No register map or wire-format change."
     }
   ]
 }

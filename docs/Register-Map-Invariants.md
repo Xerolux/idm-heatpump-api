@@ -258,9 +258,15 @@ behind `effective_sentinel_values` is a read-side classification and never
 becomes writable this way; `exclude_from_write` and the EEPROM write pacing
 still apply.
 
-Evidence for the write itself is limited: no hardware capture of a sentinel
-write exists at this point. The read side above is what shows the controller
-treating the sentinel as the input's "no value" state.
+One guarded write was observed on a Navigator 10 (firmware
+`T_NAV10_20.24-2614-g9d3f130d0`) on 2026-12-20 at 09:04 UTC: `-1.0` written
+with FC16 to 1650, an input that already answered `-1.0`, was accepted without
+a Modbus exception (53 ms). The readback stayed `-1.0`, and the circuit's room
+temperature and flow setpoint did not change. Read-only on the same
+controller, an unused external room temperature answers `-1.0` while that
+circuit's room temperature reads 19.73 °C, so the controller does not use the
+sentinel as a temperature there. Not observed: a circuit that uses the GLT
+room temperature being handed the sentinel while it holds a stale value.
 
 ## Navigator 10 unavailable-sentinel capture (2026-07-10)
 
