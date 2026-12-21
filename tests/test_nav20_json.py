@@ -203,3 +203,58 @@ def test_http_readbacks_keep_dhw_and_heat_targets_separate() -> None:
     heat["normal"]["param"] = "HKA50"
     heat["eco"]["value"] = 26
     assert not parse_navigator20_response(json.dumps(payload))
+
+
+def test_scoped_settings_temperatures_and_output_direction() -> None:
+    def table(section: str, code: str, value: str, unit: str = "°C") -> dict[str, str]:
+        return {
+            "id": section,
+            "value": f"<tr><td>{code}</td><td>Label</td><td>{value}</td><td>{unit}</td></tr>",
+        }
+
+    tables = [
+        table("INFOAIN", "B43", "8,5"),
+        table("INFOAIN", "B36", "5"),
+        table("INFOAIN", "B73", "-327"),
+        table("INFOAIN", "B75", "1", "%"),
+        table("INFODOUT", "M15", "0", ""),
+        table("INFODIN", "M15", "1", ""),
+        table("INFOAOUT", "M16", "1", "%"),
+    ]
+    payload = [
+        {"edesc": "_INFORMATIONS", "items": [{"edesc": "_INPUTS_OUTPUTS_INFO", "items": tables}]},
+        {
+            "edesc": "_SOLAR",
+            "items": [
+                {"param": "SC002", "id": "HPSC002", "value": 2},
+                {"param": "SC006", "id": "HPSC006", "value": 74},
+                {"param": "SC007", "id": "HPSC006", "value": 80},
+                {"param": "SC133", "id": "HPSC133", "value": 61},
+            ],
+        },
+    ]
+    values = parse_navigator20_response(json.dumps(payload))
+    assert {k: v.numeric_value for k, v in values.items()} == {
+        "nav20_heat_source_inlet_temp": 8.5,
+        "nav20_heat_source_outlet_temp": 5,
+        "nav20_groundwater_pump_output": 0,
+        "nav20_solar_mode": 2,
+        "nav20_solar_dhw_max": 74,
+    }
+    tables.append(table("INFOAIN", "B43", "6"))
+    assert "nav20_heat_source_inlet_temp" not in parse_navigator20_response(json.dumps(payload))
+
+
+def test_dhw_thresholds_do_not_infer_tapping_target_or_source_direction() -> None:
+    data = {
+        "system": {"temperatures": {"srcin": 1, "srcout": 4}},
+        "freshwater": {
+            "temperatures": {
+                "loadmin": {"id": "FW027", "param": "FW027", "value": 41},
+                "loadmax": {"id": "FW028", "param": "FW028", "value": 53},
+            }
+        },
+    }
+    assert {
+        k: v.numeric_value for k, v in parse_navigator20_response(json.dumps(data)).items()
+    } == {"nav20_dhw_charge_on_temp": 41, "nav20_dhw_charge_off_temp": 53}

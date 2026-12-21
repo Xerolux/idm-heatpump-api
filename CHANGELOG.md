@@ -22,6 +22,13 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.25.0] - 2026-12-21
+
+### Added
+
+- Read Navigator 2.0 DHW charge thresholds FW027/FW028 separately from the tapping setpoint. Read solar settings SC002/006/007/020/133/134 by parameter and ID.
+- Read source inlet B43 and outlet B36, solar temperatures B73/B75/B74 intern/B127/B128 and digital pump outputs M15/M16 from scoped settings tables. Ignore ambiguous source aliases and fault inputs. No register or write changes.
+
 ## [2.24.0] - 2026-12-20
 
 ### Added
