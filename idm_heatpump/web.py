@@ -681,6 +681,8 @@ class IdmWebValueDescription:
 # Readback only. These path/parameter pairs were confirmed together in a
 # Navigator 2.0 capture. Other circuit letters need their own evidence.
 _NAV20_TEMPERATURE_SETTINGS: dict[str, tuple[tuple[str, ...], str, float, float]] = {
+    "nav20_dhw_charge_on_temp": (("freshwater", "temperatures", "loadmin"), "FW027", 30, 70),
+    "nav20_dhw_charge_off_temp": (("freshwater", "temperatures", "loadmax"), "FW028", 30, 70),
     "nav20_dhw_setpoint": (("freshwater", "temperatures", "desired"), "FW030", 30, 60),
     "nav20_hc_a_heat_normal_setpoint": (("temperatures", "heat", "normal"), "HKA04", 15, 30),
     "nav20_hc_a_heat_eco_setpoint": (("temperatures", "heat", "eco"), "HKA05", 10, 25),
@@ -690,10 +692,40 @@ _NAV20_TEMPERATURE_SETTINGS: dict[str, tuple[tuple[str, ...], str, float, float]
 }
 
 
+# Only the labelled analog inputs establish direction. On a paired HTTP and
+# Modbus snapshot srcout followed the inlet and srcin followed the outlet.
+_NAV20_ANALOG = {
+    "B43": "nav20_heat_source_inlet_temp",
+    "B36": "nav20_heat_source_outlet_temp",
+    "B73": "nav20_solar_collector_temp",
+    "B75": "nav20_solar_return_temp",
+    "B74 intern": "nav20_solar_charging_temp",
+    "B127": "nav20_solar_dhw_r2",
+    "B128": "nav20_solar_buffer_r2",
+}
+_NAV20_OUTPUTS = {"M15": "nav20_groundwater_pump_output", "M16": "nav20_source_pump_output"}
+_NAV20_SOLAR: dict[str, tuple[str, int, int, str | None]] = {
+    "SC006": ("nav20_solar_dhw_max", 50, 90, "°C"),
+    "SC007": ("nav20_solar_buffer_max", 50, 90, "°C"),
+    "SC002": ("nav20_solar_mode", 0, 3, None),
+    "SC020": ("nav20_solar_sensor_type", 0, 1, None),
+    "SC133": ("nav20_solar_defrost_minutes", 0, 60, "min"),
+    "SC134": ("nav20_solar_defrost_mode", 0, 1, None),
+}
+
 WEB_VALUE_DESCRIPTIONS: dict[str, IdmWebValueDescription] = {
     **{
         name: IdmWebValueDescription(name, "°C", device_class="temperature")
         for name in _NAV20_TEMPERATURE_SETTINGS
+    },
+    **{
+        name: IdmWebValueDescription(name, "°C", "temperature", "measurement")
+        for name in _NAV20_ANALOG.values()
+    },
+    **{name: IdmWebValueDescription(name) for name in _NAV20_OUTPUTS.values()},
+    **{
+        name: IdmWebValueDescription(name, unit, "temperature" if unit == "°C" else None)
+        for name, _, _, unit in _NAV20_SOLAR.values()
     },
     "flowmeter": IdmWebValueDescription("flowmeter", "l/min", state_class="measurement"),
     # Hydraulic-visualization values (issue #750 capture). The diff-temp
@@ -1100,6 +1132,73 @@ def _has_pro_zones(raw: str) -> bool:
     )
 
 
+def _nav20_settings(sections: list[object]) -> dict[str, IdmWebValue]:
+    """Scope reused identifiers to their actual controller input/output group."""
+    result: dict[str, IdmWebValue] = {}
+    seen: set[str] = set()
+
+    def add(name: str, code: str, n: float, unit: str | None) -> None:
+        if name in seen:
+            result.pop(name, None)
+            return
+        seen.add(name)
+        result[name] = IdmWebValue(
+            name, f"{n:g} {unit or ''}".strip(), code, unit=unit, numeric_value=n
+        )
+
+    for section in sections:
+        if not isinstance(section, dict) or not isinstance(section.get("items"), list):
+            continue
+        for group in section["items"]:
+            if not isinstance(group, dict):
+                continue
+            if section.get("edesc") == "_SOLAR":
+                code = group.get("param")
+                if (
+                    not isinstance(code, str)
+                    or code not in _NAV20_SOLAR
+                    or group.get("id") != "HP" + code
+                ):
+                    continue
+                name, low, high, unit = _NAV20_SOLAR[code]
+                n = _optional_float(group.get("value"))
+                if n is not None and low <= n <= high and n.is_integer():
+                    add(name, code, n, unit)
+                continue
+            if (
+                section.get("edesc") != "_INFORMATIONS"
+                or group.get("edesc") != "_INPUTS_OUTPUTS_INFO"
+                or not isinstance(group.get("items"), list)
+            ):
+                continue
+            for table in group["items"]:
+                if (
+                    not isinstance(table, dict)
+                    or not isinstance(table.get("value"), str)
+                    or table.get("id") not in ("INFOAIN", "INFODOUT")
+                ):
+                    continue
+                parser = _TableParser()
+                parser.feed(table["value"])
+                for row in parser.rows:
+                    if len(row) != 4:
+                        continue
+                    key = _normalize_label(row[0])
+                    reading = _optional_float(row[2].replace(",", "."))
+                    if reading is None:
+                        continue
+                    if (
+                        table["id"] == "INFOAIN"
+                        and key in _NAV20_ANALOG
+                        and _normalize_label(row[3]) == "°C"
+                        and -80 <= reading <= 250
+                    ):
+                        add(_NAV20_ANALOG[key], key, reading, "°C")
+                    elif table["id"] == "INFODOUT" and key in _NAV20_OUTPUTS and reading in (0, 1):
+                        add(_NAV20_OUTPUTS[key], key, reading, None)
+    return result
+
+
 def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
     """Read legacy HTML and the verified Navigator 2.0 structured JSON schema.
 
@@ -1112,6 +1211,8 @@ def parse_navigator20_response(raw_response: str) -> dict[str, IdmWebValue]:
         payload = json.loads(raw_response)
     except json.JSONDecodeError:
         return values
+    if isinstance(payload, list):
+        values.update(_nav20_settings(payload))
     if not isinstance(payload, dict):
         return values
     # settings.php can wrap its legacy table in a JSON string. Decode that
