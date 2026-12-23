@@ -185,3 +185,17 @@ def test_ci_runs_home_assistant_integration_contract_tests() -> None:
     assert "integration-contract/tests/test_library_client.py" in workflow
     assert "integration-contract/tests/test_adapter_helpers.py" in workflow
     assert 'PYTHONPATH="$PWD:$PWD/integration-contract"' in workflow
+
+
+def test_api_contract_documents_endpoint_wide_answers() -> None:
+    """Transient device answers must stay a documented part of the contract."""
+    # Compared with collapsed whitespace: the statements span line wraps.
+    text = " ".join(API_CONTRACT.read_text(encoding="utf-8").split())
+
+    for statement in [
+        "### Device answers that concern the whole endpoint",
+        "Acknowledge (5), Server Device Busy (6) and the gateway exceptions (10 and 11)",
+        "it never counts toward a register's permanent failure",
+        "fails detection instead of reporting the register as not implemented",
+    ]:
+        assert statement in text

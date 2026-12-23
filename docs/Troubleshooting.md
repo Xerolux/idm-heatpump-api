@@ -78,6 +78,14 @@ A single register has failed to read several times in a row. This is normal for
 optional registers that do not exist on the present hardware (for example
 `firmware_version` on certain Navigator 10 firmwares).
 
+Only an answer about the register itself leads here, such as Server Device
+Failure. An answer for the whole endpoint — Acknowledge, Server Device Busy,
+or the gateway exceptions 0x0A/0x0B that a Modbus proxy returns when it cannot
+reach its target or its circuit breaker is open — fails the read instead and
+is never counted against a register. Before 2.26.0 three such polls retired
+the registers of the first poll group for the rest of the session, and their
+entities went unavailable with every scan (Xerolux/modbridge#278).
+
 If a genuinely available register is wrongly marked as permanently failed, reset
 the tracking:
 

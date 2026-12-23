@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import struct
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -70,6 +71,11 @@ async def _await_with_optional_timeout(awaitable: Awaitable[_T], timeout: float 
 # at range boundaries, so batches must be contiguous *and* non-overlapping.
 _MAX_GROUP_SIZE = 40
 _PERMANENT_FAILURE_THRESHOLD = 3
+# Modbus exception codes that answer for the whole endpoint, never for the
+# register that was asked for: Acknowledge (5) and Server Device Busy (6) say
+# "ask again later", and the gateway codes 10 and 11 say no device answered.
+_TRANSIENT_EXCEPTION_CODES = frozenset({5, 6, 10, 11})
+_EXCEPTION_CODE_MARKER = re.compile(r"exception_code=(\d+)")
 DEFAULT_EEPROM_WRITE_INTERVAL = 60.0
 DEFAULT_CYCLIC_WRITE_TTL = 300.0
 
@@ -133,6 +139,26 @@ def _is_illegal_address_exception(err: BaseException) -> bool:
         return True
     message = str(err).casefold()
     return "exception_code=2" in message or "illegal data address" in message
+
+
+def _is_transient_device_error(err: BaseException) -> bool:
+    """Return whether ``err`` is a Modbus answer that is not about one register.
+
+    Acknowledge, Server Device Busy and the two gateway exceptions concern the
+    endpoint as a whole. The code is read from ``IdmDeviceError.exception_code``
+    along the error chain, or from the rendered ``exception_code=<N>`` marker
+    that transports without the attribute leave in the message.
+    """
+    current: BaseException | None = err
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        code = getattr(current, "exception_code", None)
+        if isinstance(code, int):
+            return code in _TRANSIENT_EXCEPTION_CODES
+        current = current.__cause__ or current.__context__
+    match = _EXCEPTION_CODE_MARKER.search(str(err))
+    return match is not None and int(match.group(1)) in _TRANSIENT_EXCEPTION_CODES
 
 
 class DataType(Enum):
@@ -1004,9 +1030,10 @@ class IdmModbusClient:
         records in ``_probe_illegal_rejections`` whether the device explicitly
         rejected the address with Illegal Data Address, so model detection can
         distinguish "register not implemented" from "no answer at all". A
-        failure caused by the transport (timeout, reset, no answer) is
-        remembered in ``_probe_transport_failed`` for the same reason: that
-        probe did not learn anything about the register.
+        failure caused by the transport (timeout, reset, no answer) or by an
+        answer for the whole endpoint (Acknowledge, Server Device Busy, a
+        gateway exception) is remembered in ``_probe_transport_failed`` for
+        the same reason: that probe did not learn anything about the register.
         """
         try:
             await self._ensure_connected()
@@ -1018,7 +1045,7 @@ class IdmModbusClient:
             )
         except (IdmModbusError, OSError) as err:
             self._probe_illegal_rejections[address] = _is_illegal_address_exception(err)
-            if isinstance(err, _TRANSPORT_ERRORS):
+            if isinstance(err, _TRANSPORT_ERRORS) or _is_transient_device_error(err):
                 self._probe_transport_failed = True
             return None
         self._probe_illegal_rejections[address] = False
@@ -1950,6 +1977,17 @@ class IdmModbusClient:
             _LOGGER.debug("Transport failed while reading group at address %d", start)
             raise
         except IdmDeviceError as err:
+            if _is_transient_device_error(err):
+                # The answer concerns the endpoint, not one register. Reading
+                # every register of the group on its own would only repeat it
+                # and count it against each of them.
+                _LOGGER.debug(
+                    "Group read at address %d was answered with a transient exception (%s); "
+                    "not falling back to individual reads",
+                    start,
+                    err,
+                )
+                raise
             _LOGGER.debug(
                 "Group read at address %d failed: %s. Falling back to individual reads.",
                 start,
@@ -2136,6 +2174,17 @@ class IdmModbusClient:
                     reg.address,
                 )
             except IdmDeviceError as err:
+                if _is_transient_device_error(err):
+                    # Nothing in this answer is specific to the register, so it
+                    # must not count against it: fail the read instead.
+                    _LOGGER.debug(
+                        "Individual read of %s (address %d) was answered with a transient "
+                        "exception (%s); aborting the fallback",
+                        reg.name,
+                        reg.address,
+                        err,
+                    )
+                    raise
                 failures = self._register_failures.get(reg.name, 0) + 1
                 self._register_failures[reg.name] = failures
                 self._record_outcome(reg, status="device_error", reason="device_error")

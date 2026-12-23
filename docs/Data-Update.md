@@ -56,11 +56,20 @@ futile requests.
 
 ## Permanently failed registers
 
-Registers that fail repeatedly after retries are marked permanently failed and
-are skipped by subsequent `read_register()` / `read_batch()` calls until
-`reset_failed_registers()` is invoked. A successful individual read resets the
-transient failure counter, so intermittent errors cannot permanently disable a
-working register.
+Registers that fail repeatedly after retries with an answer about that
+register (for example Server Device Failure, code 4) are marked permanently
+failed and are skipped by subsequent `read_register()` / `read_batch()` calls
+until `reset_failed_registers()` is invoked. A successful individual read
+resets the transient failure counter, so intermittent errors cannot permanently
+disable a working register.
+
+An answer for the whole endpoint is never counted against a register:
+Acknowledge (5), Server Device Busy (6) and the gateway exceptions (10, 11).
+Since 2.26.0 a group read answered this way raises once its retries are
+exhausted instead of falling back to individual reads, and the same answer
+during an individual fallback read aborts that read. Before, three such polls
+retired every register of the group for the rest of the session
+(Xerolux/modbridge#278).
 
 ## Retry and reconnect model
 
@@ -76,6 +85,10 @@ working register.
 - Exhausted transport and no-response failures from grouped and individual
   fallback reads are propagated rather than treated as register-specific
   errors, so valid registers are not disabled.
+- Device answers that concern the whole endpoint (Acknowledge, Server Device
+  Busy, gateway exceptions 10 and 11) are retried in place like any device
+  error and then propagated the same way; they never trigger the per-register
+  fallback or its failure tracking.
 - The connection-suspect flag (`IdmClientDiagnostics.connection_suspect`)
   indicates the client wants a fresh connection; consumers can trigger it
   immediately with `force_reconnect()`.

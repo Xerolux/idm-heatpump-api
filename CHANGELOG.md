@@ -22,6 +22,16 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.26.0] - 2026-12-23
+
+### Changed
+
+- A group read that the device answers with Acknowledge, Server Device Busy or a gateway exception (Modbus codes 5, 6, 10 and 11) no longer falls back to individual reads. These answers concern the whole endpoint, not one register; the fallback asked every register of the group separately, counted each failure against it and marked the registers as permanently failed after three polls, so behind a proxy with an open circuit breaker the entities of the first poll group went unavailable for the rest of the session (Xerolux/modbridge#278). The error is now raised once the retries are exhausted, as a transport failure is. The same answer during an individual fallback read aborts that read instead of counting against the register, and a model-detection probe answered this way fails detection instead of reporting a register as not implemented. Server Device Failure and other register-specific answers are isolated and tracked as before.
+
+### Tests
+
+- Synthetic regressions cover each transient code on a group read, a transient answer during an individual fallback read, an unchanged register-specific failure and a busy answer during model detection.
+
 ## [2.25.0] - 2026-12-21
 
 ### Added
