@@ -504,6 +504,12 @@
       "hass_integration_version": "0.37.0",
       "status": "tested",
       "notes": "Navigator 2.0 labelled source and solar readings, DHW charging thresholds and scoped digital outputs. Read-only capture replay."
+    },
+    {
+      "api_version": "2.26.0",
+      "hass_integration_version": "0.37.2",
+      "status": "tested",
+      "notes": "A group read answered with Acknowledge, Server Device Busy or a gateway exception (codes 5, 6, 10, 11) raises once its in-place retries are exhausted instead of falling back to individual reads, so no register is retired by an answer for the whole endpoint; the same answer during an individual fallback read or a model-detection probe aborts that step. Covered by unit tests with the fake transport and by the Home Assistant integration contract tests; traced in the field as the cause of the first poll group being retired behind a Modbus proxy with an open circuit breaker (Xerolux/modbridge#278). No register map or write change."
     }
   ]
 }
