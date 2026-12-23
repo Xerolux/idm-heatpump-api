@@ -1100,3 +1100,90 @@ def test_coil_write_is_safety_validated() -> None:
         client.simulate_write("error_acknowledge", "on")
     with pytest.raises(ValueError):
         client.simulate_write("demand_dhw_17", 5)
+
+
+def _power_meter_transport(
+    *, fc04: float | None, fc03: float | None, pv: bool = False
+) -> Navigator17Transport:
+    """1.x endpoint whose 4122 answers per function code; None is rejected."""
+    transport = Navigator17Transport()
+    for kind, registers, value in (
+        ("input", transport.input_registers, fc04),
+        ("holding", transport.holding_registers, fc03),
+    ):
+        if value is None:
+            transport.illegal_reads.add((kind, 4122, 2))
+        else:
+            transport.illegal_reads.discard((kind, 4122, 2))
+            registers.update(zip((4122, 4123), _float_words(value), strict=True))
+    if pv:
+        for address in (74, 76, 78, 82):
+            transport.input_registers.update({address: 0, address + 1: 0})
+            transport.illegal_reads.discard(("input", address, 2))
+    return transport
+
+
+@pytest.mark.parametrize(
+    ("fc04", "fc03", "pv", "expected"),
+    [
+        # Verified on an N1.7Z72 unit without the PV block: only FC03 answers.
+        (None, 1.67, False, RegisterType.HOLDING),
+        (None, 0.0, False, RegisterType.HOLDING),
+        # A valid-looking FC04 zero must not hide the FC03 measurement.
+        (0.0, 1.67, False, RegisterType.HOLDING),
+        (0.0, 1.67, True, RegisterType.HOLDING),
+        (1.67, 0.0, False, RegisterType.INPUT),
+        (1.67, None, False, RegisterType.INPUT),
+        (0.0, None, False, RegisterType.INPUT),
+        # Idle on both: documented form with the PV block, verified form without.
+        (0.0, 0.0, True, RegisterType.INPUT),
+        (0.0, 0.0, False, RegisterType.HOLDING),
+        (None, None, False, None),
+    ],
+)
+def test_detect_model_resolves_how_1_7_serves_the_power_meter(
+    fc04: float | None, fc03: float | None, pv: bool, expected: RegisterType | None
+) -> None:
+    info = _detect_with_transport(_power_meter_transport(fc04=fc04, fc03=fc03, pv=pv))
+
+    assert info.model_name == MODEL_NAVIGATOR_17
+    assert info.has_pv is pv
+    assert info.power_meter_register_type is expected
+    built = build_register_map(model_info=info)
+    assert ("pv_surplus" in built) is pv
+    assert ("power_consumption_hp" in built) is (expected is not None)
+    if expected is not None:
+        reg = built["power_consumption_hp"]
+        assert (reg.address, reg.size, reg.datatype) == (4122, 2, DataType.FLOAT)
+        assert reg.register_type is expected
+        assert not reg.writable
+
+
+def test_1_7_power_meter_is_read_with_the_detected_function_code() -> None:
+    transport = _power_meter_transport(fc04=None, fc03=1.67)
+    client = IdmModbusClient("127.0.0.1", max_retries=1, transport=transport)
+
+    async def _run() -> dict[str, object]:
+        info = await client.detect_model()
+        reg = build_register_map(model_info=info)["power_consumption_hp"]
+        transport.read_calls.clear()
+        return await client.read_batch([reg])
+
+    data = asyncio.run(_run())
+
+    assert transport.read_calls == [("holding", 4122, 2)]
+    assert data["power_consumption_hp"] == pytest.approx(1.67, abs=0.01)
+    assert transport.write_calls == []
+
+
+def test_register_map_cache_keeps_1_7_power_meter_types_apart() -> None:
+    """The cached map of one unit must not serve another function code."""
+    for _ in range(2):
+        for expected, fc04, fc03 in (
+            (RegisterType.INPUT, 1.67, None),
+            (RegisterType.HOLDING, None, 1.67),
+            (None, None, None),
+        ):
+            info = _detect_with_transport(_power_meter_transport(fc04=fc04, fc03=fc03))
+            reg = build_register_map(model_info=info).get("power_consumption_hp")
+            assert (reg.register_type if reg else None) is expected
