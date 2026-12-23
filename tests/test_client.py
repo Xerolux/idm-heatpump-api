@@ -2160,3 +2160,139 @@ def test_set_value_unknown_key_raises_keyerror() -> None:
 
     with pytest.raises(KeyError, match="Unknown IDM register key"):
         asyncio.run(client.set_value("no_such_register", 1))
+
+
+# ---------------------------------------------------------------------------
+# Transient device answers: Acknowledge (5), Server Device Busy (6) and the
+# gateway exceptions (10, 11).
+#
+# These answers concern the whole endpoint, never the register that was asked
+# for. The per-register fallback used to repeat the question for every register
+# of a group and count each failure, which retired the registers of the first
+# poll group after three polls behind a proxy whose circuit breaker was open
+# (Xerolux/modbridge#278).
+# ---------------------------------------------------------------------------
+
+_PV_GROUP = (
+    RegisterDef(74, DataType.FLOAT, "pv_surplus"),
+    RegisterDef(76, DataType.FLOAT, "electric_heater_power"),
+)
+
+
+@pytest.mark.parametrize("code", [5, 6, 10, 11])
+def test_transient_answer_on_group_read_raises_without_fallback(code: int) -> None:
+    """An answer for the endpoint fails the poll; it is never counted against a register."""
+    transport = FakeModbusTransport(
+        exception_reads={("input", 74, 4): IdmDeviceError("busy", exception_code=code)}
+    )
+    client = _make_client_with_transport(transport, max_retries=1)
+
+    for _ in range(5):
+        with pytest.raises(IdmDeviceError) as exc_info:
+            asyncio.run(client.read_batch(list(_PV_GROUP)))
+        assert exc_info.value.exception_code == code
+
+    # Only the group was ever asked: one request per poll, no individual reads.
+    assert transport.read_calls == [("input", 74, 4)] * 5
+    assert not client._register_failures
+    assert client.get_diagnostics().permanently_failed_registers == ()
+
+
+def test_transient_answer_known_only_from_its_message_also_skips_the_fallback() -> None:
+    """A transport that leaves the code in the message text is understood as well."""
+    regs = [RegisterDef(1000, DataType.FLOAT, "outdoor_temp")]
+    transport = FakeModbusTransport(
+        exception_reads={
+            ("input", 1000, 2): IdmDeviceError("Modbus read failed (exception_code=11)")
+        }
+    )
+    client = _make_client_with_transport(transport, max_retries=1)
+
+    with pytest.raises(IdmDeviceError):
+        asyncio.run(client.read_batch(regs))
+
+    assert transport.read_calls == [("input", 1000, 2)]
+    assert client.get_diagnostics().permanently_failed_registers == ()
+
+
+def test_register_specific_answer_still_falls_back_and_counts() -> None:
+    """Server Device Failure (4) remains a statement about the register."""
+    regs = [RegisterDef(1200, DataType.UCHAR, "flaky"), RegisterDef(1201, DataType.UCHAR, "steady")]
+    failure = IdmDeviceError("failure", exception_code=4)
+    transport = FakeModbusTransport(
+        input_registers={1201: 7},
+        exception_reads={("input", 1200, 2): failure, ("input", 1200, 1): failure},
+    )
+    client = _make_client_with_transport(transport, max_retries=1)
+
+    for _ in range(3):
+        assert asyncio.run(client.read_batch(regs)) == {"steady": 7}
+
+    assert client._register_failures == {"flaky": 3}
+    assert client.get_diagnostics().permanently_failed_registers == ("flaky",)
+    # From now on the retired register is left out and the other one is read on its own.
+    transport.read_calls.clear()
+    assert asyncio.run(client.read_batch(regs)) == {"steady": 7}
+    assert transport.read_calls == [("input", 1201, 1)]
+
+
+def test_transient_answer_during_individual_fallback_aborts_without_counting() -> None:
+    """A busy answer while isolating a failing register says nothing about the next one."""
+    regs = [
+        RegisterDef(1200, DataType.UCHAR, "broken"),
+        RegisterDef(1201, DataType.UCHAR, "busy_now"),
+    ]
+    failure = IdmDeviceError("failure", exception_code=4)
+    transport = FakeModbusTransport(
+        exception_reads={
+            ("input", 1200, 2): failure,
+            ("input", 1200, 1): failure,
+            ("input", 1201, 1): IdmDeviceError("busy", exception_code=6),
+        }
+    )
+    client = _make_client_with_transport(transport, max_retries=1)
+
+    with pytest.raises(IdmDeviceError) as exc_info:
+        asyncio.run(client.read_batch(regs))
+
+    assert exc_info.value.exception_code == 6
+    assert client._register_failures == {"broken": 1}
+    assert client.get_diagnostics().permanently_failed_registers == ()
+
+
+class _OneBusyAnswerTransport(_OneLostAnswerTransport):
+    """A healthy link on which exactly one request is answered with Server Device Busy."""
+
+    async def _read(
+        self, kind: str, registers: dict[int, int], address: int, count: int
+    ) -> list[int]:
+        if (kind, address, count) == self._unanswered and not self.lost:
+            self.lost = True
+            raise IdmDeviceError("Server Device Busy", exception_code=6)
+        return await FakeModbusTransport._read(self, kind, registers, address, count)
+
+
+@pytest.mark.parametrize(
+    "unanswered",
+    [
+        ("input", 1350, 14),  # the batched flow-temperature read of circuits A-G
+        ("input", 4122, 2),  # Navigator 10 power measurement
+    ],
+)
+def test_detect_model_raises_when_a_probe_was_answered_for_the_endpoint(
+    unanswered: tuple[str, int, int],
+) -> None:
+    """A busy answer is no statement about the register, so nothing may be concluded from it.
+
+    Without the guard the probe counted as "register not implemented" and
+    detection reported a plant with fewer circuits, or a Navigator Pro without
+    its power-measurement block.
+    """
+    transport = _OneBusyAnswerTransport(unanswered)
+    client = IdmModbusClient("127.0.0.1", max_retries=1, transport=transport)
+
+    with pytest.raises(IdmConnectionError, match="model detection"):
+        asyncio.run(client.detect_model())
+
+    assert transport.lost is True
+    assert client.model_info is None

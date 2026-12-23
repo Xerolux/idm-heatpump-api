@@ -175,8 +175,21 @@ by `tests/test_public_api.py`.
 polling consumers. It returns a sorted tuple of register names for which the
 controller returned Modbus exception code 2 ("Illegal Data Address") during a
 batch fallback. It excludes registers that became permanently failed only after
-repeated transient errors. The result is retained for the lifetime of the
-client and is cleared by `reset_failed_registers()`.
+repeated register-specific errors. The result is retained for the lifetime of
+the client and is cleared by `reset_failed_registers()`.
+
+### Device answers that concern the whole endpoint
+
+Acknowledge (5), Server Device Busy (6) and the gateway exceptions (10 and 11)
+are never treated as a statement about the register that was asked for. Since
+2.26.0 a group read answered this way is retried in place and then raised once
+the retries are exhausted; it does not trigger the per-register fallback, and
+it never counts toward a register's permanent failure. The same answer during
+an individual fallback read aborts that read, and a model-detection probe
+answered this way fails detection instead of reporting the register as not
+implemented. Consumers that keep the code in the message rather than in
+`IdmDeviceError.exception_code` are recognised through the rendered
+`exception_code=<N>` marker.
 
 ### Batch-read safety query
 
