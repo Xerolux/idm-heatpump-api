@@ -107,15 +107,24 @@ heating-circuit addresses and mixed FC03/FC04 usage, but it contains no humidity
 1392 entry and is therefore not primary proof for that datatype.
 
 On one controller the two read codes are interchangeable for reading: a
-read-only sweep of a Navigator 10 (2026-12-23, 169 addresses of the detected
-map) returned equal words over FC03 and FC04 for every implemented register,
-live values included when both codes were read back to back; only 4120 was
-rejected on both. That describes what this controller answers and is no licence
-to change a register's declared type: a Navigator 1.x report
-(idm-heatpump-hass#838) reads 4122 as a holding register on a unit without
-the PV block and does not say whether the input-register read fails there, so
-the declared function code, start address and count stay part of a register's
-identity. Details in the last section of this document.
+read-only sweep of a Navigator 10 on 2026-12-23 — first the first word of each
+of the 169 registers of the detected map, later every word in register-aligned
+blocks, 255 words in 61 blocks — returned equal words over FC03 and FC04 for
+every implemented register, live values included when both codes were read back
+to back; only 4120 was rejected on both. That describes what this controller
+answers and is no licence to change a register's declared type: a Navigator 1.x
+report (idm-heatpump-hass#838) reads 4122 as a holding register on a unit
+without the PV block and does not say whether the input-register read fails
+there, so the declared function code, start address and count stay part of a
+register's identity. Details in the last section of this document.
+
+A read request must start at the first word of a register. On the same
+controller a one-word read beginning at the second word of a two-word register
+is rejected with exception 2 on all 17 registers tried, although the word is
+returned inside a block that starts at the register's first word; the count may
+end anywhere. The consequence is already this library's shape: batches group
+whole registers and the fallback reads single registers, never word ranges. A
+split inside a register would report a word that exists as missing.
 
 ## Navigator 1.0/1.7 isolation
 
@@ -309,21 +318,26 @@ answer address 1147 but do not implement cascade operation. A decoded value of
 `0` remains a valid indication that cascade support exists but is currently
 inactive.
 
-## Navigator 10 read: PV block and function codes (2026-12-23)
+## Navigator 10 session: PV block, function codes and register 76 (2026-12-23)
 
-A read-only session against the maintainer's Navigator 10 (AERO ALM 6-15,
-heating circuits A and D, Solar and ISC, no cascade). Nothing was written.
+Against the maintainer's Navigator 10 (AERO ALM 6-15, heating circuits A and D,
+Solar and ISC, no cascade): read-only, except for the write test on register 76
+at the end, which the plant's owner authorised.
 
 | Check | Result |
 | --- | --- |
 | Model detection | Navigator 10 with the PV, Solar and ISC capabilities and no cascade; the firmware was not read because 4120 is rejected |
 | PV block | 74, 76, 78, 82, 84, 86 and 88 answer; 80–81 answer `0000 BF80` (`-1.0`); 87 is rejected with exception 2 |
-| Function codes | All 169 addresses of the detected map were read with FC04 and with FC03: 168 answer both with equal words, 4120 is rejected on both, and no address answers one code only |
+| Function codes | First the first word of each of the 169 registers of the detected map: 168 answer FC04 and FC03 with equal words, 4120 is rejected on both, and no register answers one code only. Later every word in register-aligned blocks: 255 words in 61 blocks, equal under both codes in every block |
+| Start address | A one-word read beginning at the second word of a two-word register is rejected with exception 2 on all 17 registers tried (74, 76, 82, 1000, 1030, 1052, 1060, 1066, 1356, 1748, 1762, 1790, 1792, 4122, 4124, 4126, 4128); a read beginning at the register's first word is answered with 1, 2, 3 and 4 words, an end inside the next register included |
 | Live values | 13 addresses differed between the two consecutive sweeps and matched when both codes were read back to back (6 of 6 rounds, 5 of 6 for 1050 `hp_flow_temp`) |
 | Values during the session | 74 `0.000`, 76 `0.000` (twelve samples), 78 `0.010`–`0.020`, 82 `2.91`–`3.16` kW, 84 `0.000`, 86 `24`, 88 `0.000`, 1762 `-1.0`, 1792 `-1.0`, 4128 `42160` kWh |
 | Power registers | 4122 and 4124 returned the same value in every sample; one sample after a compressor start 1790 equalled 4126; 4126 read negative from that start to the end of the minute (`-6.75` to `-2.54` kW) |
 | Address 1072 | `0000` as one word and `0000 BF80` as a FLOAT — the heat-sink flow rate of a plant without a plate heat exchanger, where the 1.x map carries `thermal_power_total` |
+| Write test on 76 | Authorised by the owner; at night in heating mode without PV surplus, FC16 with `CCCD 3DCC` (`0.10`) and `CCCD 3E4C` (`0.20`) for 105 s and, later, again for 84 s, then `0000 0000`. Accepted without an exception and returned exactly; nobody else wrote the register, and the controller did not clear it within 105 s. Every word of every register was captured in six snapshots: of 256 words 216 identical throughout, 19 moving already before the write, 16 changed only during the hold (76–77 themselves, the forwarded 78 and 82, temperatures and the power draw at 1.84–1.87 kW), 3 live values different only afterwards, 4120–4121 rejected. `pv_surplus` 74, `pv_target_value` 88, `smart_grid_status`, `internal_message`, `hp_operating_mode` and `energy_electric_heater` 1762 (`-1.0`) unchanged. Read back as `0000 0000` after the restore and again 2.5 minutes later |
 
-The session shows that these registers exist and how the controller answers
-them. It says nothing about what the firmware does with a value written to 76;
-iDM documents no function for that register (idm-heatpump-hass#839).
+The session shows that these registers exist, how the controller answers them
+and that a value in 76 without surplus moves nothing this map exposes. It does
+not show what the display makes of 76 or what happens under real surplus or near
+a heating-element stage; iDM documents a use only for the Fronius Ohmpilot
+priority (idm-heatpump-hass#839).
