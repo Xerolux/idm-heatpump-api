@@ -106,6 +106,17 @@ The `modbus_iDM_All_2025-12-21.json` audit was useful corroboration for official
 heating-circuit addresses and mixed FC03/FC04 usage, but it contains no humidity
 1392 entry and is therefore not primary proof for that datatype.
 
+On one controller the two read codes are interchangeable for reading: a
+read-only sweep of a Navigator 10 (2026-12-23, 169 addresses of the detected
+map) returned equal words over FC03 and FC04 for every implemented register,
+live values included when both codes were read back to back; only 4120 was
+rejected on both. That describes what this controller answers and is no licence
+to change a register's declared type: a Navigator 1.x report
+(idm-heatpump-hass#838) reads 4122 as a holding register on a unit without
+the PV block and does not say whether the input-register read fails there, so
+the declared function code, start address and count stay part of a register's
+identity. Details in the last section of this document.
+
 ## Navigator 1.0/1.7 isolation
 
 Navigator 1.0/1.7 uses a distinct map:
@@ -297,3 +308,22 @@ avoid enabling and polling the optional cascade block on controllers that
 answer address 1147 but do not implement cascade operation. A decoded value of
 `0` remains a valid indication that cascade support exists but is currently
 inactive.
+
+## Navigator 10 read: PV block and function codes (2026-12-23)
+
+A read-only session against the maintainer's Navigator 10 (AERO ALM 6-15,
+heating circuits A and D, Solar and ISC, no cascade). Nothing was written.
+
+| Check | Result |
+| --- | --- |
+| Model detection | Navigator 10 with the PV, Solar and ISC capabilities and no cascade; the firmware was not read because 4120 is rejected |
+| PV block | 74, 76, 78, 82, 84, 86 and 88 answer; 80–81 answer `0000 BF80` (`-1.0`); 87 is rejected with exception 2 |
+| Function codes | All 169 addresses of the detected map were read with FC04 and with FC03: 168 answer both with equal words, 4120 is rejected on both, and no address answers one code only |
+| Live values | 13 addresses differed between the two consecutive sweeps and matched when both codes were read back to back (6 of 6 rounds, 5 of 6 for 1050 `hp_flow_temp`) |
+| Values during the session | 74 `0.000`, 76 `0.000` (twelve samples), 78 `0.010`–`0.020`, 82 `2.91`–`3.16` kW, 84 `0.000`, 86 `24`, 88 `0.000`, 1762 `-1.0`, 1792 `-1.0`, 4128 `42160` kWh |
+| Power registers | 4122 and 4124 returned the same value in every sample; one sample after a compressor start 1790 equalled 4126; 4126 read negative from that start to the end of the minute (`-6.75` to `-2.54` kW) |
+| Address 1072 | `0000` as one word and `0000 BF80` as a FLOAT — the heat-sink flow rate of a plant without a plate heat exchanger, where the 1.x map carries `thermal_power_total` |
+
+The session shows that these registers exist and how the controller answers
+them. It says nothing about what the firmware does with a value written to 76;
+iDM documents no function for that register (idm-heatpump-hass#839).
