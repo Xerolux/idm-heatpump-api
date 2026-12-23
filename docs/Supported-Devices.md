@@ -55,6 +55,7 @@ register groups `build_register_map(model_info=...)` includes. The constants
 | `has_solar` | `bool` | Solar thermal detected. |
 | `has_isc` | `bool` | ISC detected. |
 | `has_pv` | `bool` | PV / energy management detected. |
+| `power_meter_register_type` | `RegisterType \| None` | Navigator 1.x only: how the power measurement at 4122 answers. |
 | `has_cascade` | `bool` | Cascade controller detected. |
 | `features` | `set[str]` | Feature flag set using the `FEATURE_*` constants. |
 | `firmware_version` | `float \| None` | Firmware version, when `read_firmware=True`. |

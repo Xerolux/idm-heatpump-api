@@ -114,6 +114,7 @@ Mutable dataclass returned by `detect_model()`.
 | `has_cascade` | `bool` |
 | `features` | `set[str]` |
 | `firmware_version` | `float \| None` |
+| `power_meter_register_type` | `RegisterType \| None` |
 
 Property `is_pro` returns `True` when `zone_modules > 0`.
 
