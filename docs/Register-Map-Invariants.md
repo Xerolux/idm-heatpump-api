@@ -114,8 +114,8 @@ every implemented register, live values included when both codes were read back
 to back; only 4120 was rejected on both. That describes what this controller
 answers and is no licence to change a register's declared type: a Navigator 1.x
 report (idm-heatpump-hass#838) reads 4122 as a holding register on a unit
-without the PV block and does not say whether the input-register read fails
-there, so the declared function code, start address and count stay part of a
+without the PV block, where the input-register read is rejected (see below),
+so the declared function code, start address and count stay part of a
 register's identity. Details in the last section of this document.
 
 A read request must start at the first word of a register. On the same
@@ -140,8 +140,9 @@ Navigator 1.0/1.7 uses a distinct map:
 Navigator 1.0/1.7 is supported as the separate
 `Navigator 1.7` model with the complete official RW holding block
 (2000-2152, every register writable and EEPROM-sensitive), plus a post-2016
-PV supplement (writable 74/76/78/82, read-only 4122) that joins the map only
-when the probe at address 74 responded. Its FC04 input blocks (FLOAT values
+PV supplement (writable 74/76/78/82) that joins the map only when the probe at
+address 74 responded, and the read-only power measurement at 4122, which is
+probed on its own (see below). Its FC04 input blocks (FLOAT values
 1000-1088, status words 1500-1524) and its FC03/06 holding block come from
 the official `ma_de_812049` Rev.1 register table (2016-06-13); the data
 points differ from the shared 2.0/10/Pro table address by address (for
@@ -175,6 +176,30 @@ signature (core block responds, shared-family addresses rejected) before the
 circuit-based classification, because the shared active-mode probes
 (1498-1504) overlap the 1.x status block (1500-1524). Never merge its
 addresses into the existing Navigator 2.0/10/Pro map.
+
+### Power measurement 4122 without the PV block (2026-12-23)
+
+A Navigator with firmware N1.7Z72 serves the FLOAT at 4122 although it rejects
+the PV block at 74, and only as a holding register: `FC03 4122/count=2` returns
+the power draw in kW, `FC04 4122/count=2` is rejected with Illegal Data Address
+(exception code 2, idm-heatpump-hass#838). Readings on that unit were 0.0 kW in
+standby and 1.6 to 2.6 kW over six compressor runs, with 8.1 to 9.9 kW thermal
+output at 1072 (first five minutes of each run left out).
+`thermal_power_hp_flow` (1068) stayed at 0.0 kW throughout. All values were
+taken through a Modbus proxy. The unit's owner reports that 4122 matched the grid meter
+to within about 10%. Detection therefore probes 4122 independently of `has_pv`,
+with FC04 first and FC03 second, and stores the result in
+`IdmModelInfo.power_meter_register_type`. A positive value decides; a zero from
+FC04 does not end the search, because it can be an idle unit or an unsupported
+read. If both function codes answer zero, a unit with the PV block keeps the
+documented FC04 and a unit without it uses FC03. The register stays read-only
+in every case. Both reads go through `probe_register` (which takes the
+function code as `register_type` since this change), so only a rejected
+address means "not available": an answer for the whole endpoint — busy, a
+gateway code, a transport failure — fails the detection as it does for every
+other probe, instead of returning a confident result without the measurement.
+`probe_register` had no `register_type` before; the keyword is optional and
+changes nothing for existing callers.
 
 ## Documented value semantics: valve 1110 and heat-source fault 1680 (2026-10-29)
 

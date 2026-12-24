@@ -22,6 +22,13 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [Unreleased]
+
+### Added
+
+- Navigator 1.0/1.7: the read-only power measurement at 4122 (`power_consumption_hp`) is detected independently of the PV block at 74, as an input (FC04) or holding register (FC03). A unit with firmware N1.7Z72 serves it only through FC03 and without the PV block, so the register was missing there. The detected form is available as `IdmModelInfo.power_meter_register_type` (Xerolux/idm-heatpump-hass#838).
+- `probe_register` takes an optional `register_type`, so a holding register (FC03) can be probed as well. The 1.x power-meter probe reads both function codes through it: a rejected address still means "not available", while an answer for the whole endpoint (busy, a gateway code, a transport failure) fails the detection as it does for every other probe, instead of returning a confident result without the measurement.
+
 ## [2.26.0] - 2026-12-23
 
 ### Changed

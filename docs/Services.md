@@ -51,7 +51,7 @@ Validates a non-empty `host`, `port` in 1–65535, `slave_id` in 1–247,
 | Method | Description |
 |--------|-------------|
 | `async detect_model(*, read_firmware: bool = True) -> IdmModelInfo` | Probe registers to detect the model, active heating circuits, zone modules, solar, ISC, PV, and cascade. Optionally reads the firmware version. Raises `IdmConnectionError` and leaves `model_info` untouched when any probe got no answer during the run, even if later probes succeeded: a probe that fails reads like a register the controller does not implement, so the result would be wrong. Registers the controller rejects (Illegal Data Address) are ordinary negative answers. |
-| `async probe_register(address: int, count: int = 1, *, max_retries: int \| None = None, timeout: float \| None = None) -> list[int] \| None` | Read raw register words without affecting failure tracking. Returns `None` when the controller rejects the address or the read fails. |
+| `async probe_register(address: int, count: int = 1, *, max_retries: int \| None = None, timeout: float \| None = None, register_type: RegisterType = RegisterType.INPUT) -> list[int] \| None` | Read raw register words without affecting failure tracking, as input registers (FC04) or, with `register_type=RegisterType.HOLDING`, as holding registers (FC03). Returns `None` when the controller rejects the address or the read fails. |
 
 ### Reading
 
@@ -114,6 +114,7 @@ Mutable dataclass returned by `detect_model()`.
 | `has_cascade` | `bool` |
 | `features` | `set[str]` |
 | `firmware_version` | `float \| None` |
+| `power_meter_register_type` | `RegisterType \| None` |
 
 Property `is_pro` returns `True` when `zone_modules > 0`.
 

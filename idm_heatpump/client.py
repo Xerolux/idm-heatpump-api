@@ -113,6 +113,7 @@ _DETECT_EMPTY_SLOT_STOP_THRESHOLD = 2
 # answers the low FC04 input block from address 1000 while rejecting the
 # shared 2.0/10/Pro family addresses with Modbus Illegal Data Address.
 _DETECT_NAV17_CORE = 1000
+_DETECT_NAV17_POWER_METER = 4122
 # Addresses whose Illegal-Data-Address rejection, together with a responding
 # core block, confirms the 1.x family after the 1350 gate fired. Updated 1.x
 # firmware can answer the post-2016 PV supplement (74/76/78/82) and even the
@@ -339,6 +340,8 @@ class IdmModelInfo:
     has_cascade: bool
     features: set[str] = field(default_factory=set)
     firmware_version: float | None = None
+    # Navigator 1.x only: how the power measurement at 4122 answers, or None.
+    power_meter_register_type: RegisterType | None = None
 
     @property
     def is_pro(self) -> bool:
@@ -1023,6 +1026,7 @@ class IdmModbusClient:
         *,
         max_retries: int | None = None,
         timeout: float | None = None,
+        register_type: RegisterType = RegisterType.INPUT,
     ) -> list[int] | None:
         """Try to read a register without affecting failure tracking.
 
@@ -1034,12 +1038,17 @@ class IdmModbusClient:
         answer for the whole endpoint (Acknowledge, Server Device Busy, a
         gateway exception) is remembered in ``_probe_transport_failed`` for
         the same reason: that probe did not learn anything about the register.
+
+        ``register_type`` selects the read function, an input register (FC04)
+        or a holding register (FC03). Probing one address with both codes
+        leaves the rejection record of the last probe.
         """
         try:
             await self._ensure_connected()
             regs = await self._read_registers(
                 address,
                 count,
+                register_type,
                 max_retries=max_retries,
                 request_timeout=timeout,
             )
@@ -1086,6 +1095,41 @@ class IdmModbusClient:
             if self._probe_rejected_illegal_address(address) is not True:
                 return False
         return True
+
+    async def _detect_navigator_17_power_meter(self, *, has_pv: bool) -> RegisterType | None:
+        """Return how a Navigator 1.x serves the power measurement at 4122.
+
+        Some 1.x firmware answers 4122 without the PV block at 74, and only as
+        a holding register (FC03), so neither the PV probe nor an FC04 read
+        finds it. A positive reading settles the question. Zero does not: it is
+        normal at idle, but a unit could also answer the wrong function code
+        with it, so both are asked. When both report zero, a unit with the PV
+        block keeps the documented FC04 and one without it uses FC03, the only
+        form verified on such a unit. An address the device rejects means "not
+        available". An answer for the whole endpoint means nothing of the
+        kind, so both reads go through :meth:`probe_register` and such an
+        answer fails the detection like every other probe.
+        """
+        answered_zero: list[RegisterType] = []
+        for register_type in (RegisterType.INPUT, RegisterType.HOLDING):
+            regs = await self.probe_register(
+                _DETECT_NAV17_POWER_METER,
+                2,
+                max_retries=MODEL_DETECTION_MAX_RETRIES,
+                timeout=MODEL_DETECTION_TIMEOUT,
+                register_type=register_type,
+            )
+            if regs is None:
+                continue
+            value = self._probe_float_value(regs, min_val=0.0, max_val=100.0)
+            if value is None:
+                continue
+            if value > 0.0:
+                return register_type
+            answered_zero.append(register_type)
+        if not answered_zero:
+            return None
+        return answered_zero[0] if has_pv else answered_zero[-1]
 
     @staticmethod
     def _probe_float_value(
@@ -1380,6 +1424,7 @@ class IdmModbusClient:
                 has_navigator_10_indicators = True
 
         is_navigator_17 = False
+        power_meter_register_type: RegisterType | None = None
         if self._probe_rejected_illegal_address(_DETECT_HC_FLOW_BASE) is True:
             # Every shared-family controller (2.0/10/Pro) implements the
             # heating-circuit block; an Illegal Data Address rejection at its
@@ -1402,6 +1447,7 @@ class IdmModbusClient:
             has_isc = False
             has_cascade = False
             features = {FEATURE_PV} if has_pv else set()
+            power_meter_register_type = await self._detect_navigator_17_power_meter(has_pv=has_pv)
         elif has_navigator_10_indicators or zone_modules > 0:
             # Navigator 10 is the current generation; also report Pro-like capabilities
             model_name = MODEL_NAVIGATOR_10 if has_navigator_10_indicators else MODEL_NAVIGATOR_PRO
@@ -1440,6 +1486,7 @@ class IdmModbusClient:
             has_cascade=has_cascade,
             features=features,
             firmware_version=firmware_version,
+            power_meter_register_type=power_meter_register_type,
         )
         self._model_info = info
         self._cached_register_map = None

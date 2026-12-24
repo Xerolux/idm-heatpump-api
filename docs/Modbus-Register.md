@@ -526,7 +526,7 @@ same volatile GLT writes as on the shared family:
 | 76 | `electric_heater_power` | FLOAT | RW | kW |  |
 | 78 | `pv_production` | FLOAT | RW | kW |  |
 | 82 | `house_consumption` | FLOAT | RW | kW |  |
-| 4122 | `power_consumption_hp` | FLOAT | RO | kW | Current power draw |
+| 4122 | `power_consumption_hp` | FLOAT | RO | kW | Current power draw; probed on its own, also present on units without the PV block and then possibly only via FC03 |
 
 ## Notes
 

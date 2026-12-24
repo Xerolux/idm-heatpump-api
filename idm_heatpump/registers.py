@@ -63,6 +63,7 @@ def _model_info_key(model_info: IdmModelInfo) -> tuple[Any, ...]:
         model_info.has_cascade,
         tuple(sorted(model_info.features)),
         model_info.firmware_version,
+        model_info.power_meter_register_type,
     )
 
 
@@ -1394,7 +1395,11 @@ def _navigator_17_register(
     )
 
 
-def _navigator_17_registers(*, has_pv: bool = False) -> dict[str, RegisterDef]:
+def _navigator_17_registers(
+    *,
+    has_pv: bool = False,
+    power_meter_register_type: RegisterType | None = None,
+) -> dict[str, RegisterDef]:
     """Register map for the Navigator 1.0/1.7 protocol family.
 
     Source: official iDM Modbus TCP documentation for Navigator 1.0/1.7
@@ -1810,6 +1815,10 @@ def _navigator_17_registers(*, has_pv: bool = False) -> dict[str, RegisterDef]:
                 source_version=NAVIGATOR_17_PV_SOURCE_VERSION,
                 supported_models=(MODEL_NAVIGATOR_17,),
             )
+
+    if has_pv or power_meter_register_type is not None:
+        # Firmware without the PV block can still serve the power measurement,
+        # on some units only as a holding register (FC03).
         regs["power_consumption_hp"] = RegisterDef(
             address=4122,
             datatype=DataType.FLOAT,
@@ -1819,6 +1828,7 @@ def _navigator_17_registers(*, has_pv: bool = False) -> dict[str, RegisterDef]:
             source=NAVIGATOR_17_REGISTER_SOURCE,
             source_version=NAVIGATOR_17_PV_SOURCE_VERSION,
             supported_models=(MODEL_NAVIGATOR_17,),
+            register_type=power_meter_register_type or RegisterType.INPUT,
         )
 
     return regs
@@ -2171,7 +2181,10 @@ def _build_register_map_impl(
         # to it: most shared addresses are rejected with Illegal Data Address
         # and the low input block carries different data points. The PV
         # supplement is included only when the probe at address 74 responded.
-        return _navigator_17_registers(has_pv=model_info.has_pv)
+        return _navigator_17_registers(
+            has_pv=model_info.has_pv,
+            power_meter_register_type=model_info.power_meter_register_type,
+        )
 
     all_regs: dict[str, RegisterDef] = {}
 
@@ -2282,6 +2295,7 @@ def _build_register_map_cached(
             has_cascade=bool(model_key[6]),
             features=set(model_key[7]) if len(model_key) > 7 else set(),
             firmware_version=model_key[8] if len(model_key) > 8 else None,
+            power_meter_register_type=model_key[9] if len(model_key) > 9 else None,
         )
     return _build_register_map_impl(model_info, circuits_list, zone_modules, rooms_per_zone)
 
