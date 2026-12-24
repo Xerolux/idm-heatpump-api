@@ -510,6 +510,12 @@
       "hass_integration_version": "0.37.2",
       "status": "tested",
       "notes": "A group read answered with Acknowledge, Server Device Busy or a gateway exception (codes 5, 6, 10, 11) raises once its in-place retries are exhausted instead of falling back to individual reads, so no register is retired by an answer for the whole endpoint; the same answer during an individual fallback read or a model-detection probe aborts that step. Covered by unit tests with the fake transport and by the Home Assistant integration contract tests; traced in the field as the cause of the first poll group being retired behind a Modbus proxy with an open circuit breaker (Xerolux/modbridge#278). No register map or write change."
+    },
+    {
+      "api_version": "2.27.0",
+      "hass_integration_version": "0.38.0",
+      "status": "tested",
+      "notes": "Navigator 1.0/1.7: the power measurement at 4122 is detected independently of the PV block at 74, as an input (FC04) or holding register (FC03), and the detected form is exposed as IdmModelInfo.power_meter_register_type; probe_register takes an optional register_type. Covered by unit tests with the fake transport for every combination of answers on the two function codes, a busy or gateway answer failing the detection included, and by the Home Assistant integration contract tests. The form without the PV block, served only through FC03, rests on reads from one N1.7Z72 unit reported by the unit's owner (Xerolux/idm-heatpump-hass#838); the detection itself has not yet been observed on such a unit. Navigator 2.0, 10 and Pro are unchanged. No write change."
     }
   ]
 }
