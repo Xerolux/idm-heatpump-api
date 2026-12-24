@@ -1026,6 +1026,7 @@ class IdmModbusClient:
         *,
         max_retries: int | None = None,
         timeout: float | None = None,
+        register_type: RegisterType = RegisterType.INPUT,
     ) -> list[int] | None:
         """Try to read a register without affecting failure tracking.
 
@@ -1037,12 +1038,17 @@ class IdmModbusClient:
         answer for the whole endpoint (Acknowledge, Server Device Busy, a
         gateway exception) is remembered in ``_probe_transport_failed`` for
         the same reason: that probe did not learn anything about the register.
+
+        ``register_type`` selects the read function, an input register (FC04)
+        or a holding register (FC03). Probing one address with both codes
+        leaves the rejection record of the last probe.
         """
         try:
             await self._ensure_connected()
             regs = await self._read_registers(
                 address,
                 count,
+                register_type,
                 max_retries=max_retries,
                 request_timeout=timeout,
             )
@@ -1099,20 +1105,21 @@ class IdmModbusClient:
         normal at idle, but a unit could also answer the wrong function code
         with it, so both are asked. When both report zero, a unit with the PV
         block keeps the documented FC04 and one without it uses FC03, the only
-        form verified on such a unit. The reads are optional: a failure means
-        "not available".
+        form verified on such a unit. An address the device rejects means "not
+        available". An answer for the whole endpoint means nothing of the
+        kind, so both reads go through :meth:`probe_register` and such an
+        answer fails the detection like every other probe.
         """
         answered_zero: list[RegisterType] = []
         for register_type in (RegisterType.INPUT, RegisterType.HOLDING):
-            try:
-                regs = await self._read_registers(
-                    _DETECT_NAV17_POWER_METER,
-                    2,
-                    register_type,
-                    max_retries=MODEL_DETECTION_MAX_RETRIES,
-                    request_timeout=MODEL_DETECTION_TIMEOUT,
-                )
-            except (IdmModbusError, OSError):
+            regs = await self.probe_register(
+                _DETECT_NAV17_POWER_METER,
+                2,
+                max_retries=MODEL_DETECTION_MAX_RETRIES,
+                timeout=MODEL_DETECTION_TIMEOUT,
+                register_type=register_type,
+            )
+            if regs is None:
                 continue
             value = self._probe_float_value(regs, min_val=0.0, max_val=100.0)
             if value is None:

@@ -30,7 +30,7 @@ from idm_heatpump.const import (
     SOLAR_OPERATING_MODE_17_OPTIONS,
     SYSTEM_MODE_17_OPTIONS,
 )
-from idm_heatpump.exceptions import IdmTransportError
+from idm_heatpump.exceptions import IdmConnectionError, IdmDeviceError, IdmTransportError
 from idm_heatpump.registers import (
     NAVIGATOR_17_COIL_SOURCE_VERSION,
     NAVIGATOR_17_HOLDING_SOURCE_VERSION,
@@ -1187,3 +1187,21 @@ def test_register_map_cache_keeps_1_7_power_meter_types_apart() -> None:
             info = _detect_with_transport(_power_meter_transport(fc04=fc04, fc03=fc03))
             reg = build_register_map(model_info=info).get("power_consumption_hp")
             assert (reg.register_type if reg else None) is expected
+
+
+@pytest.mark.parametrize("code", [5, 6, 10, 11])
+def test_1_7_power_meter_probe_fails_detection_on_an_endpoint_answer(code: int) -> None:
+    """A busy or gateway answer to the FC03 probe says nothing about the register.
+
+    The shape of a unit without the PV block: FC04 at 4122 is rejected and the
+    holding register is asked second. An answer for the whole endpoint there
+    must fail the detection like every other probe, instead of returning a
+    confident result without the measurement.
+    """
+    transport = Navigator17Transport()
+    assert ("input", 4122, 2) in transport.illegal_reads
+    transport.exception_reads[("holding", 4122, 2)] = IdmDeviceError("busy", exception_code=code)
+    client = IdmModbusClient("127.0.0.1", max_retries=1, transport=transport)
+
+    with pytest.raises(IdmConnectionError):
+        asyncio.run(client.detect_model())

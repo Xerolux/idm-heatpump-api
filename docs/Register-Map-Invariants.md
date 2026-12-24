@@ -193,7 +193,13 @@ with FC04 first and FC03 second, and stores the result in
 FC04 does not end the search, because it can be an idle unit or an unsupported
 read. If both function codes answer zero, a unit with the PV block keeps the
 documented FC04 and a unit without it uses FC03. The register stays read-only
-in every case.
+in every case. Both reads go through `probe_register` (which takes the
+function code as `register_type` since this change), so only a rejected
+address means "not available": an answer for the whole endpoint — busy, a
+gateway code, a transport failure — fails the detection as it does for every
+other probe, instead of returning a confident result without the measurement.
+`probe_register` had no `register_type` before; the keyword is optional and
+changes nothing for existing callers.
 
 ## Documented value semantics: valve 1110 and heat-source fault 1680 (2026-10-29)
 
