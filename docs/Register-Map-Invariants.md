@@ -186,7 +186,7 @@ the power draw in kW, `FC04 4122/count=2` is rejected with Illegal Data Address
 standby and 1.6 to 2.6 kW over six compressor runs, with 8.1 to 9.9 kW thermal
 output at 1072 (first five minutes of each run left out).
 `thermal_power_hp_flow` (1068) stayed at 0.0 kW throughout. All values were
-taken through a Modbus proxy. The owner reports that 4122 matched the grid meter
+taken through a Modbus proxy. The unit's owner reports that 4122 matched the grid meter
 to within about 10%. Detection therefore probes 4122 independently of `has_pv`,
 with FC04 first and FC03 second, and stores the result in
 `IdmModelInfo.power_meter_register_type`. A positive value decides; a zero from
