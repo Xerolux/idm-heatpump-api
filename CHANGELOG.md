@@ -22,6 +22,17 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.28.0] - 2026-12-25
+
+### Added
+
+- Navigator 10 operators can use `python -m idm_heatpump.inspect_session` with the web extra. The default checks ordinary access. The optional `--technician` mode and `read_technician_snapshot` sign in once and read selected settings without changing plant parameters. A supervised test returned 233 readings in 27 groups on one AERO ALM 6–15.
+- **Manual sign-out required.** Technician access can extend to other clients and outlive the socket. Use a trusted local network. In the Navigator Info system acknowledge only 20005, then verify the original level and menu count. See the [operator guide](https://github.com/Xerolux/idm-heatpump-api/wiki/API-Contract#one-shot-local-inspection).
+
+### Tests
+
+- Added coverage for rejected or interrupted sign-in, session changes, redaction, field selection and schedule decoding.
+
 ## [2.27.0] - 2026-12-24
 
 ### Added

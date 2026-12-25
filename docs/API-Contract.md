@@ -110,6 +110,39 @@ only and returns the item with that name or `None`; the result is cached for
 the lifetime of the client. `parse_navigator_setting_overview_response()`
 parses a raw frame.
 
+### One-shot local inspection
+
+From a checkout with the web extra installed, run `python -m idm_heatpump.inspect_session <private-IPv4>` in an interactive terminal on a trusted LAN. The local WebSocket is unencrypted. Enter only the local network PIN at the hidden prompt. The command reports user level, presence of active notification 20005 and root item count. At level 0 without that message it also reports tree truncation and refused pages. When the walk finishes it includes matching numeric bivalence points and tap temperature if available. Missing keys mean unknown. This default mode never submits a technician code, acknowledges a message or writes a setting.
+
+Only with permission and during your own manually opened local technician session, add `--service`. This asks for the network PIN only and requires both level 2 and active message 20005. It reads a fixed selection of compressor and second-stage timers, modulation limits, utility lock and temperature settings. It checks the session again before returning values. Never run this on a schedule. Sign out in the local Navigator under Info system using the trash icon next to 20005 and confirm that entry alone. Run the normal inspection again to check the original level and menu count. The CLI cannot establish who opened the session.
+
+#### Sign in once for a technician snapshot
+
+Only use this on your own trusted LAN with authorization and immediate access to the local Navigator. The login may grant technician access to other clients. Keep the controller supervised. Do not schedule this call, store the codes, pass them as command-line arguments or send the result to telemetry. The result can reveal household schedules.
+
+Run `python -m idm_heatpump.inspect_session <private-IPv4> --technician`. Enter the network PIN followed by the current technician code at the hidden prompts. Both are strings. An operator application can instead call the following coroutine with secrets obtained interactively.
+
+```python
+from idm_heatpump.technician import read_technician_snapshot
+
+async def inspect_plant(host: str, network_pin: str, current_code: str) -> dict[str, object]:
+    return await read_technician_snapshot(
+        host, network_pin, technician_code=current_code
+    )
+```
+
+The client starts at level 0 and refuses a pre-existing technician session. The only save is the controller's named sign-in action. It sends the code once and checks level 2 and notification 20005. It reads a bounded set of known page and parameter names, ignores free text and action items, and checks session status during and after collection. There is no plant-setting write or notification acknowledgement. Unrecognized firmware may return fewer values. Stop on failure and check the local screen before doing anything else.
+
+**After every attempt**, including timeout or cancellation, check the local Navigator. Sign out via Info system using the trash icon on active 20005 only. Verify the SERVICE label and extra menus disappear. Check the original level and menu count using the default command. If the message is missing while access remains elevated, keep the controller supervised and contact an authorized technician. Do not clear other notifications.
+
+The result groups `readings` by controller page and parameter identifier. Numbers may be option indices. Booleans remain switches. Supported schedules contain 48 half-hour flags for one day or seven comma-separated days. `truncated`, `refused_pages` and `skipped_details` describe incomplete reads within the supported scope. Never assume a missing reading means zero. `manual_sign_out_required` is a reminder, not proof of logout.
+
+A separate field inventory covered 41 pages with 238 selected entries. It returned 219 numeric values or option indices, seven switches, six schedules and one language value. Clock, history, licence and two circuit labels were omitted or had no scalar reading. Credentials, identifying data and action items were outside the inventory. This CLI intentionally reports a smaller set.
+
+On one AERO ALM 6–15 (2026-12-25), the ordinary connection showed level 0 and nine root entries. Direct level 4 authentication was rejected. Authorized use of the local technician menu over WebSocket showed level 2 and 16 entries across connections. Acknowledging 20005 via the API removed the notification while elevated access persisted. Closing the socket was insufficient. The normal view was restored through the local Info system by acknowledging only 20005 and verifying level and menu count from a new connection. Neither the message nor an access level by itself proves write permission.
+
+### Settings tree traversal
+
 `read_settings_tree()` is the walk itself: one `setting/overview` frame per
 page, breadth first from the root, returned as an `IdmWebSettingsTree` with
 every listed page (`pages`, each with its items), the page IDs the controller

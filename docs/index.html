@@ -64,6 +64,9 @@
         <li><a href="https://github.com/Xerolux/idm-heatpump-hass">Use the Home Assistant integration</a></li>
         <li><a href="https://pypi.org/project/idm-heatpump-api/">Install from PyPI</a></li>
       </ul>
+      <h2>Inspect a Navigator 10</h2>
+      <p>Install <code>idm-heatpump-api[web]</code> and run <code>python -m idm_heatpump.inspect_session &lt;private-IPv4&gt;</code> on a trusted LAN. The default checks the existing session.</p>
+      <p>The optional technician snapshot reads selected settings. <strong>Sign out manually</strong> in the local Navigator after every attempt. Access can extend to other clients. <a href="https://github.com/Xerolux/idm-heatpump-api/wiki/API-Contract#one-shot-local-inspection">Read the operator guide</a>.</p>
       <h2>Local communication</h2>
       <p>Enable Modbus TCP on the IDM controller. The default connection uses port <code>502</code> and slave ID <code>1</code>; no IDM cloud account is required.</p>
     </article>
