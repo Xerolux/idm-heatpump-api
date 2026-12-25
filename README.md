@@ -26,6 +26,8 @@ This library is primarily designed to power the unofficial [IDM Heatpump Home As
 > The `docs/` directory is the single source of truth and is used for both GitHub Pages and Wiki sync.
 
 
+[One-shot Navigator 10 inspection](docs/API-Contract.md#one-shot-local-inspection) checks the current session with the local network PIN. Authorized operators can use `python -m idm_heatpump.inspect_session <private-IPv4> --technician` to enter both codes privately and read selected settings. **Manual sign-out on the controller is required**, even after an error. Access can extend to other clients.
+
 ## IDM Navigator API FAQ
 
 ### Can I connect an IDM heat pump to Python?
