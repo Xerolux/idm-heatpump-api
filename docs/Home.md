@@ -13,6 +13,10 @@ The library powers the unofficial
 but it can be used by any Python project that needs to monitor or control an
 IDM heat pump.
 
+## Navigator 10 inspection
+
+[Check access and read selected settings](https://github.com/Xerolux/idm-heatpump-api/wiki/API-Contract#one-shot-local-inspection) with the web extra. Use the normal network PIN for the default check. The optional supervised technician mode also requires a current code and **manual sign-out**. It can affect other clients. Never schedule this command.
+
 ## Quick Start
 
 ```bash

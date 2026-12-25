@@ -165,8 +165,11 @@ returns that frame, and it needs the care a PIN deserves.
 
 Open questions: whether a plant without a fresh-water station lists
 `N2_HOT_WATER_DESIRED_TEMP` at all (idm-heatpump-hass issue #804; the affected
-installation has not provided a capture yet), and what the tree looks like
-above userlevel 0, which the client never walks.
+installation has not provided a capture yet) and how higher-level menus vary by firmware.
+The separate [supervised inspection](API-Contract#one-shot-local-inspection) saw
+level 2 on one AERO ALM 6–15. The default client never requests elevation.
+An API acknowledgement can remove message 20005 while access remains elevated.
+Closing the socket also left access active. Verify sign-out locally.
 
 ## Hot water station versus storage tank (controller dictionary, December 2026)
 
