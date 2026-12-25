@@ -134,6 +134,9 @@ jobs:
           sed -i 's/^version = ".*"/version = "'"${NEW}"'"/' pyproject.toml
           echo "Bumped to ${NEW}"
 
+      - name: Check documentation against the proposed version before tagging
+        run: python -m pytest -q tests/test_api_contract_docs.py tests/test_changelog.py
+
       - name: Validate version and tag
         id: tagcheck
         run: |
