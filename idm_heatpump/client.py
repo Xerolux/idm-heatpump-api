@@ -290,20 +290,36 @@ class PollRateLimiter:
         self._next_allowed = self._clock() + self._interval
 
 
+_INTEGER_DATATYPES = frozenset(
+    {
+        DataType.UCHAR,
+        DataType.INT8,
+        DataType.INT16,
+        DataType.UINT16,
+        DataType.BITFLAG,
+    }
+)
+
+
 class ModbusCodec:
     """Centralized Modbus register encoder/decoder."""
+
+    _STRUCT_HH: struct.Struct = struct.Struct("<HH")
+    _STRUCT_F: struct.Struct = struct.Struct("<f")
 
     @staticmethod
     def decode_float32(registers: list[int], *, swapped: bool = False) -> float:
         if len(registers) < 2:
             raise ValueError("FLOAT32 decoding requires two registers")
         words = (registers[1], registers[0]) if swapped else (registers[0], registers[1])
-        return float(struct.unpack("<f", struct.pack("<HH", words[0], words[1]))[0])
+        return float(
+            ModbusCodec._STRUCT_F.unpack(ModbusCodec._STRUCT_HH.pack(words[0], words[1]))[0]
+        )
 
     @staticmethod
     def encode_float32(value: float, *, swapped: bool = False) -> list[int]:
-        raw = struct.pack("<f", value)
-        low, high = struct.unpack("<HH", raw)
+        raw = ModbusCodec._STRUCT_F.pack(value)
+        low, high = ModbusCodec._STRUCT_HH.unpack(raw)
         return [high, low] if swapped else [low, high]
 
     @staticmethod
@@ -524,11 +540,14 @@ class IdmModbusClient:
             raise ValueError(f"pymodbus_retries must be >= 0, got {pymodbus_retries}")
         if max_group_size < 1:
             raise ValueError(f"max_group_size must be >= 1, got {max_group_size}")
+        timeout_float = float(timeout)
+        if not math.isfinite(timeout_float) or timeout_float <= 0:
+            raise ValueError(f"timeout must be a finite positive number, got {timeout}")
 
         self._host = host
         self._port = int(port)
         self._slave_id = int(slave_id)
-        self._timeout = float(timeout)
+        self._timeout = timeout_float
         self._max_retries = int(max_retries)
         self._pymodbus_retries = int(pymodbus_retries)
         self._max_group_size = int(max_group_size)
@@ -888,17 +907,20 @@ class IdmModbusClient:
         FC01 extension and are normalised to ``list[int]`` of 0/1 so the
         shared batch/decode machinery treats them like one-bit words.
         """
-        coil_transport: IdmCoilTransportExtension | None = None
-        if reg_type is RegisterType.COIL:
+        if reg_type is RegisterType.COIL and not isinstance(
+            self._transport, IdmCoilTransportExtension
+        ):
             # Capability check outside the retry loop: a transport without
             # FC01/FC05 support will never succeed, so retrying (and
             # reconnecting) would only add noise before the same failure.
-            coil_transport = self._require_coil_transport()
+            raise IdmTransportError(
+                "The injected transport does not implement coil access (FC01/FC05);"
+                " add read_coils/write_coil (IdmCoilTransportExtension) to it"
+            )
 
         async def _command() -> list[int]:
-            transport = self._require_client()
             if reg_type is RegisterType.COIL:
-                assert coil_transport is not None
+                coil_transport = self._require_coil_transport()
                 bits = await _await_with_optional_timeout(
                     coil_transport.read_coils(address=address, count=count),
                     request_timeout,
@@ -907,6 +929,7 @@ class IdmModbusClient:
                 # become 0/1 words so decode_value() handles them uniformly.
                 result: list[int] = [1 if bit else 0 for bit in bits]
             elif reg_type == RegisterType.HOLDING:
+                transport = self._require_client()
                 result = list(
                     await _await_with_optional_timeout(
                         transport.read_holding_registers(address=address, count=count),
@@ -914,6 +937,7 @@ class IdmModbusClient:
                     )
                 )
             else:
+                transport = self._require_client()
                 result = list(
                     await _await_with_optional_timeout(
                         transport.read_input_registers(address=address, count=count),
@@ -951,13 +975,14 @@ class IdmModbusClient:
         """Attempt a single reconnect (must be called while holding self._lock)."""
         _LOGGER.debug("Attempting reconnect to %s:%s", self._host, self._port)
         try:
-            await self._transport.close()
+            if self._transport is not None:
+                await self._transport.close()
             await self._connect_internal()
-        except IdmConnectionError:
+        except _TRANSPORT_ERRORS as err:
             # Leave _connection_suspect set so the next _ensure_connected()
             # outside the retry loop will try a fresh connect rather than
             # trusting a stale .connected flag.
-            _LOGGER.debug("Reconnect attempt failed")
+            _LOGGER.debug("Reconnect attempt failed: %s", err)
             return
         # Successful TCP handshake. The link may still be unproven for
         # Modbus traffic, so we keep _connection_suspect=True until a real
@@ -980,10 +1005,14 @@ class IdmModbusClient:
 
     async def _write_coil(self, address: int, value: bool) -> None:
         """Write a single coil (FC05) with retries and exponential backoff."""
-
-        coil_transport = self._require_coil_transport()
+        if not isinstance(self._transport, IdmCoilTransportExtension):
+            raise IdmTransportError(
+                "The injected transport does not implement coil access (FC01/FC05);"
+                " add read_coils/write_coil (IdmCoilTransportExtension) to it"
+            )
 
         async def _command() -> None:
+            coil_transport = self._require_coil_transport()
             await coil_transport.write_coil(address=address, value=bool(value))
 
         await self._retry_command(
@@ -1225,13 +1254,21 @@ class IdmModbusClient:
                 ]
             else:
                 flow_slots = [
-                    await self._probe_model_register(_DETECT_HC_FLOW_BASE + i * _DETECT_HC_STEP, 2)
-                    for i in range(MAX_HEATING_CIRCUITS)
+                    flow_gate,
+                    *[
+                        await self._probe_model_register(
+                            _DETECT_HC_FLOW_BASE + i * _DETECT_HC_STEP, 2
+                        )
+                        for i in range(1, MAX_HEATING_CIRCUITS)
+                    ],
                 ]
         else:
             flow_slots = [
-                await self._probe_model_register(_DETECT_HC_FLOW_BASE + i * _DETECT_HC_STEP, 2)
-                for i in range(MAX_HEATING_CIRCUITS)
+                flow_gate,
+                *[
+                    await self._probe_model_register(_DETECT_HC_FLOW_BASE + i * _DETECT_HC_STEP, 2)
+                    for i in range(1, MAX_HEATING_CIRCUITS)
+                ],
             ]
 
         mode_gate = await self._probe_model_register(_DETECT_HC_ACTIVE_MODE_BASE, 1)
@@ -1244,13 +1281,19 @@ class IdmModbusClient:
                 mode_slots = [[mode_batch[i]] for i in range(MAX_HEATING_CIRCUITS)]
             else:
                 mode_slots = [
-                    await self._probe_model_register(_DETECT_HC_ACTIVE_MODE_BASE + i, 1)
-                    for i in range(MAX_HEATING_CIRCUITS)
+                    mode_gate,
+                    *[
+                        await self._probe_model_register(_DETECT_HC_ACTIVE_MODE_BASE + i, 1)
+                        for i in range(1, MAX_HEATING_CIRCUITS)
+                    ],
                 ]
         else:
             mode_slots = [
-                await self._probe_model_register(_DETECT_HC_ACTIVE_MODE_BASE + i, 1)
-                for i in range(MAX_HEATING_CIRCUITS)
+                mode_gate,
+                *[
+                    await self._probe_model_register(_DETECT_HC_ACTIVE_MODE_BASE + i, 1)
+                    for i in range(1, MAX_HEATING_CIRCUITS)
+                ],
             ]
 
         active_circuits: list[str] = []
@@ -1551,25 +1594,32 @@ class IdmModbusClient:
         return ModbusCodec.encode_float32(float_val)
 
     @staticmethod
+    def _scale_to_int(value: Any, reg: RegisterDef) -> int:
+        scaled = float(value) / reg.multiplier
+        if not math.isfinite(scaled):
+            raise ValueError(f"Cannot encode NaN/Inf for register {reg.name}")
+        return round(scaled)
+
+    @staticmethod
     def _encode_uchar(value: Any, reg: RegisterDef) -> list[int]:
-        val = round(float(value) / reg.multiplier)
+        val = IdmModbusClient._scale_to_int(value, reg)
         if not (0 <= val <= 255):
             raise ValueError(f"Value {value} out of UCHAR range for {reg.name}")
         return [val & 0xFF]
 
     @staticmethod
     def _encode_int8(value: Any, reg: RegisterDef) -> list[int]:
-        val = round(float(value) / reg.multiplier)
+        val = IdmModbusClient._scale_to_int(value, reg)
         return [ModbusCodec.encode_int8(val) & 0xFF]
 
     @staticmethod
     def _encode_int16(value: Any, reg: RegisterDef) -> list[int]:
-        val = round(float(value) / reg.multiplier)
+        val = IdmModbusClient._scale_to_int(value, reg)
         return [ModbusCodec.encode_int16(val) & 0xFFFF]
 
     @staticmethod
     def _encode_uint16(value: Any, reg: RegisterDef) -> list[int]:
-        val = round(float(value) / reg.multiplier)
+        val = IdmModbusClient._scale_to_int(value, reg)
         if not (0 <= val <= 65535):
             raise ValueError(f"Value {value} out of UINT16 range for {reg.name}")
         return [val & 0xFFFF]
@@ -1809,14 +1859,8 @@ class IdmModbusClient:
                 raise ValueError(f"Value {value!r} for '{reg.name}' must be finite")
 
             if (
-                reg.datatype
-                in {
-                    DataType.UCHAR,
-                    DataType.INT8,
-                    DataType.INT16,
-                    DataType.UINT16,
-                    DataType.BITFLAG,
-                }
+                reg.datatype in _INTEGER_DATATYPES
+                and reg.multiplier == 1.0
                 and not numeric_value.is_integer()
             ):
                 raise ValueError(f"Value {value!r} for '{reg.name}' must be an integer")
@@ -2066,7 +2110,7 @@ class IdmModbusClient:
                     data[reg.name] = value
                     self._invalid_value_warned.discard(reg.name)
                     self._record_outcome(reg, status="ok", value=value, raw_words=reg_slice)
-            except (ValueError, IndexError) as err:
+            except (ValueError, IndexError, struct.error) as err:
                 _LOGGER.debug(
                     "Failed to decode register %s (address %d): %s",
                     reg.name,
@@ -2263,7 +2307,7 @@ class IdmModbusClient:
                         failures,
                         _PERMANENT_FAILURE_THRESHOLD,
                     )
-            except (ValueError, IndexError) as err:
+            except (ValueError, IndexError, struct.error) as err:
                 if reg.name in self._invalid_value_warned:
                     _LOGGER.debug(
                         "Decoding still fails for register %s (address %d): %s (already warned)",

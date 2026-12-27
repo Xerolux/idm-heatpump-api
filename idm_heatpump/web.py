@@ -1636,12 +1636,14 @@ def _optional_float(value: object) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        result = float(value)
+        return result if math.isfinite(result) else None
     if isinstance(value, str):
         try:
-            return float(value.strip())
+            result = float(value.strip())
         except ValueError:
             return None
+        return result if math.isfinite(result) else None
     return None
 
 
@@ -2171,11 +2173,17 @@ def parse_navigator_setting_parameter(raw_response: str) -> IdmWebSettingParamet
     raw_value = detail.get("value")
     value: float | int | str | None
     if isinstance(raw_value, bool) or raw_value is None:
-        value = raw_value if isinstance(raw_value, str) else None
+        value = None
     elif isinstance(raw_value, (int, float)):
         value = raw_value
     else:
         value = str(raw_value)
+    raw_def = detail.get("def")
+    default = (
+        raw_def
+        if not isinstance(raw_def, bool) and isinstance(raw_def, (int, float, str))
+        else None
+    )
     return IdmWebSettingParameter(
         setting_id=setting_id,
         name=_optional_str(detail.get("name")),
@@ -2186,7 +2194,7 @@ def parse_navigator_setting_parameter(raw_response: str) -> IdmWebSettingParamet
         max_value=_optional_number(detail.get("max")),
         increment=_optional_str(detail.get("increment")),
         unit=_optional_str(detail.get("unit")),
-        default=detail.get("def") if isinstance(detail.get("def"), (int, float, str)) else None,
+        default=default,
     )
 
 
@@ -4027,24 +4035,32 @@ class IdmNavigator10WebClient:
             raise IdmWebWebSocketError("Navigator 10 websocket reconnect failed")
 
     async def _send_json_and_receive_text_once(self, payload: dict[str, Any]) -> str:
-        if self._ws is None:
+        ws = self._ws
+        if ws is None:
             raise IdmWebWebSocketError("Navigator 10 websocket is not connected")
-        if self._websocket_closed(self._ws):
+        if self._websocket_closed(ws):
             raise IdmWebWebSocketError("Navigator 10 websocket is closed")
-        await self._ws.send_json(payload)
-        return await self._receive_text()
+        await ws.send_json(payload)
+        try:
+            return await self._receive_text()
+        except asyncio.CancelledError:
+            # A cancelled receive leaves the in-flight response unread on the
+            # wire; close the socket so the next request cannot read a stale frame.
+            await self._close_unlocked()
+            raise
 
     async def _receive_text(self) -> str:
-        if self._ws is None:
+        ws = self._ws
+        if ws is None:
             raise IdmWebWebSocketError("Navigator 10 websocket is not connected")
-        message = await self._ws.receive(timeout=self._timeout)
+        message = await ws.receive(timeout=self._timeout)
         message_type = getattr(message, "type", None)
         if self._is_ws_text_message(message_type):
             return str(message.data)
         if self._is_ws_closed_message(message_type):
             raise IdmWebWebSocketError("Navigator 10 websocket was closed by the device")
         if self._is_ws_error_message(message_type):
-            raise IdmWebWebSocketError(f"Navigator 10 websocket error: {self._ws.exception()}")
+            raise IdmWebWebSocketError(f"Navigator 10 websocket error: {ws.exception()}")
         raise IdmWebProtocolError(
             f"Navigator 10 websocket returned unexpected frame: {message_type}"
         )
@@ -4306,9 +4322,6 @@ class IdmNavigator20WebClient:
                         csrf_retried = True
                         use_probe_responses = True
                         continue
-                    if "invalid csrf token" in text.lower():
-                        self._csrf_token = None
-                        raise IdmWebCsrfError("Navigator 2.0 CSRF token was rejected")
                     if _looks_like_auth_failure(text) or _looks_like_login_page(text):
                         if auth_retried:
                             raise IdmWebAuthenticationError(
