@@ -84,6 +84,8 @@ def decode_value(channel_id: int, raw: bytes) -> float:
 
 def _day_from_name(name: str) -> datetime.date:
     stamp = Path(name).stem
+    if len(stamp) != 6 or not stamp.isdigit():
+        raise ValueError(f"Expected YYMMDD filename, got {name!r}")
     return datetime.date(2000 + int(stamp[:2]), int(stamp[2:4]), int(stamp[4:6]))
 
 
@@ -124,9 +126,9 @@ def _code_width(channel_id: int) -> int | None:
     return 2 if code in INT16_CODES else None
 
 
-def _plausible_float4(raw: bytes) -> bool:
-    value = struct.unpack("<f", raw)[0]
-    as_int = struct.unpack("<i", raw)[0]
+def _plausible_float4(data: bytes, offset: int) -> bool:
+    value = struct.unpack_from("<f", data, offset)[0]
+    as_int = struct.unpack_from("<i", data, offset)[0]
     return (
         value == 0
         or abs(as_int) <= 1_000_000
@@ -158,15 +160,16 @@ def _search_dump(
     order = {1: 2, 2: 3, 4: 4}
     nodes = 0
     deep_pos, deep_last = pos, -1
-    deep_path: tuple[tuple[int, int], ...] = ()
+    deep_path: list[tuple[int, int]] = []
+    path: list[tuple[int, int]] = []
 
-    def go(p: int, last: int, path: tuple[tuple[int, int], ...]) -> bool:
+    def go(p: int, last: int) -> bool:
         nonlocal deep_pos, deep_last, deep_path, nodes
         nodes += 1
         if nodes > _DUMP_NODE_CAP:
             return False  # a block end that is not a dump: give up, keep what is consistent
         if p > deep_pos:
-            deep_pos, deep_last, deep_path = p, last, path
+            deep_pos, deep_last, deep_path = p, last, path.copy()
         if p == end:
             return True
         if (p, last) in failed or p + 2 > end:
@@ -188,7 +191,7 @@ def _search_dump(
                 (
                     (
                         0 if expected is None or expected == width else 1,
-                        0 if width == 4 and _plausible_float4(data[p + 2 : q]) else 1,
+                        0 if width == 4 and _plausible_float4(data, p + 2) else 1,
                         0 if nxt in known or nxt == -1 else 1,
                         order[width],
                     ),
@@ -196,19 +199,22 @@ def _search_dump(
                 )
             )
         for _, width in sorted(candidates):
-            if go(p + 2 + width, cid, path + ((cid, width),)):
+            path.append((cid, width))
+            if go(p + 2 + width, cid):
                 return True
+            path.pop()
         failed.add((p, last))
         return False
 
-    if go(pos, -1, ()):
-        return list(deep_path), end
+    if go(pos, -1):
+        return deep_path, end
     if end - deep_pos > 400:
         return [], pos
     failed.clear()
-    if go(deep_pos, deep_last, deep_path):
-        return list(deep_path), end
-    return list(deep_path), deep_pos
+    path = deep_path.copy()
+    if go(deep_pos, deep_last):
+        return deep_path, end
+    return deep_path, deep_pos
 
 
 def learn_channel_widths(files: Mapping[str, bytes] | Iterable[bytes]) -> dict[int, int]:
@@ -532,13 +538,12 @@ def _parse_day(data: bytes, name: str, known: dict[int, int]) -> RawLogDay:
                 times.append((p, time))
                 p += 4
             records, p, ok = read_records(p, True)
+            block_time = RAW_LOG_EPOCH + datetime.timedelta(seconds=time)
             for cid, raw in records:
                 if cid not in known:
                     learned.add(cid)
                     known[cid] = len(raw)
-                samples.append(
-                    RawLogSample(RAW_LOG_EPOCH + datetime.timedelta(seconds=time), cid, raw)
-                )
+                samples.append(RawLogSample(block_time, cid, raw))
             if not ok:
                 issues.append(f"stopped at offset {p:#x}: unrecognized record")
                 halted = True
@@ -613,16 +618,16 @@ def day_to_csv(day: RawLogDay, names: Mapping[int, str] | None = None) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow(header)
-    current: list[float | None] = [None] * len(columns)
+    current: list[str] = [""] * len(columns)
     last_time: datetime.datetime | None = None
     for sample in day.samples:
         if sample.time != last_time:
             if last_time is not None:
-                writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
+                writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S"), *current])
             last_time = sample.time
-        current[index[sample.channel_id]] = sample.value
+        current[index[sample.channel_id]] = _format_value(sample.value)
     if last_time is not None:
-        writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S")] + _cells(current))
+        writer.writerow([last_time.strftime("%Y-%m-%d %H:%M:%S"), *current])
     return buf.getvalue()
 
 

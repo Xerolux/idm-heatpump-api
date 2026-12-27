@@ -63,8 +63,8 @@ def _filtered_value(name: str, value: object) -> float | int | str | None:
         return None
     if name == "N2_LANGUAGE" and re.fullmatch(r"[a-zA-Z_-]{1,14}", value):
         return value
-    if "PROGRAM" in name and re.fullmatch(r"[01]{48}(?:,[01]{48}){0,6}", value):
-        return value if value.count(",") in (0, 6) else None
+    if "PROGRAM" in name and re.fullmatch(r"[01]{48}(?:(?:,[01]{48}){6})?", value):
+        return value
     if re.fullmatch(r"-?[0-9]{1,5}(?:\.[0-9]{1,12})?", value):
         return float(value)
     return None
@@ -98,7 +98,8 @@ async def _inventory(client: IdmNavigator10WebClient) -> dict[str, object]:
             raw = await client._send_json_and_receive_text(
                 {"controller": "setting", "command": "detail", "data": {"settingId": key}}
             )
-            detail = json.loads(raw).get("settingDetail")
+            payload = json.loads(raw)
+            detail = payload.get("settingDetail") if isinstance(payload, dict) else None
             if (
                 not isinstance(detail, dict)
                 or detail.get("id") != key

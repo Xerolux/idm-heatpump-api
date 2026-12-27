@@ -22,6 +22,27 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.28.1] - 2026-12-27
+
+### Fixed
+
+- Move the coil connection check (`_require_coil_transport()`) inside `_retry_command()` under `self._lock` for both `_read_registers()` and `_write_coil()`, keeping only the capability check outside the retry loop so transient disconnects retry and reconnect cleanly.
+- Guard `self._transport` and catch all `_TRANSPORT_ERRORS` in `_try_reconnect()` so transport errors during reconnect do not abort retries prematurely.
+- Handle `struct.error` as a decode error in `_read_group()` and `_read_individual_fallback()` so an out-of-range 16-bit word does not abort a batch poll.
+- Validate `timeout` in `IdmModbusClient.__init__()` (reject non-positive or non-finite values), allow fractional values on scaled integer registers (`multiplier != 1.0`) in `_validate_write_allowed()`, and raise `ValueError` instead of `OverflowError` for non-finite values in integer encoders.
+- Close the Navigator 10 WebSocket when `asyncio.CancelledError` interrupts a receive in `_send_json_and_receive_text_once()`, and capture a local `ws` reference in `_receive_text()` to avoid an `AttributeError` when racing with `close()`.
+- Reject `NaN`/`Inf` in `_optional_float()`, reject `bool` for `def` in `parse_navigator_setting_parameter()`, and remove a duplicate CSRF check outside the retry block in `IdmNavigator20WebClient.read_data()`.
+- Guard `json.loads()` in `technician._inventory()` against non-object JSON payloads and validate `YYMMDD` filenames in `sdlog._day_from_name()`.
+
+### Changed
+
+- Pre-compile `struct.Struct` formats in `ModbusCodec`, cache `_slave_kwargs` and centralize pymodbus error translation in `_PymodbusTransport`, and reuse slot 0 gate probes in `detect_model()` fallbacks.
+- Optimize `sdlog` dump backtracking (`append`/`pop` and `struct.unpack_from`), hoist `block_time` per block in `_parse_day()`, format only changed cells in `day_to_csv()`, and cache `tree.items()` in `inspect_session`.
+
+### Tests
+
+- Added regression tests in `tests/test_audit_regressions.py` covering client, web, and sdlog fixes.
+
 ## [2.28.0] - 2026-12-25
 
 ### Added

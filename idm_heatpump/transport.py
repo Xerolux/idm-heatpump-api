@@ -353,7 +353,16 @@ class _PymodbusTransport:
     and :func:`create_pymodbus_transport` wires it in.
     """
 
-    __slots__ = ("_host", "_port", "_timeout", "_retries", "_slave_id", "_slave_param", "_client")
+    __slots__ = (
+        "_host",
+        "_port",
+        "_timeout",
+        "_retries",
+        "_slave_id",
+        "_slave_param",
+        "_slave_kwargs",
+        "_client",
+    )
 
     def __init__(
         self,
@@ -371,6 +380,7 @@ class _PymodbusTransport:
         self._retries = retries
         self._slave_id = slave_id
         self._slave_param = slave_param
+        self._slave_kwargs: dict[str, Any] = {slave_param: slave_id}
         self._client: AsyncModbusTcpClient | None = None
 
     @property
@@ -435,14 +445,11 @@ class _PymodbusTransport:
     async def read_coils(self, *, address: int, count: int) -> list[bool]:
         """Read ``count`` coils (FC01); see :class:`IdmCoilTransportExtension`."""
         client = self._require_client()
-        kwargs: Any = {self._slave_param: self._slave_id}
-        try:
-            result = await client.read_coils(address=address, count=count, **kwargs)
-        except Exception as err:
-            translated = _translate_pymodbus_error(err, operation="reading coils", address=address)
-            if translated is None:
-                raise
-            raise translated from err
+        result = await self._call_pymodbus(
+            client.read_coils(address=address, count=count, **self._slave_kwargs),
+            operation="reading coils",
+            address=address,
+        )
         bits = check_coil_response(result, address, operation="reading coils")
         # pymodbus pads the bit payload up to byte boundaries; hand the client
         # exactly the requested count so its central length check is honest.
@@ -456,30 +463,24 @@ class _PymodbusTransport:
     async def write_coil(self, *, address: int, value: bool) -> None:
         """Write one coil (FC05); see :class:`IdmCoilTransportExtension`."""
         client = self._require_client()
-        kwargs: Any = {self._slave_param: self._slave_id}
-        try:
-            result = await client.write_coil(address=address, value=bool(value), **kwargs)
-        except Exception as err:
-            translated = _translate_pymodbus_error(err, operation="writing coil", address=address)
-            if translated is None:
-                raise
-            raise translated from err
+        result = await self._call_pymodbus(
+            client.write_coil(address=address, value=bool(value), **self._slave_kwargs),
+            operation="writing coil",
+            address=address,
+        )
         check_transport_response(result, address, operation="writing coil")
 
     async def write_registers(self, *, address: int, values: list[int]) -> None:
         client = self._require_client()
-        kwargs: Any = {self._slave_param: self._slave_id}
-        try:
-            result = await client.write_registers(
+        result = await self._call_pymodbus(
+            client.write_registers(
                 address=address,
                 values=[int(v) for v in values],
-                **kwargs,
-            )
-        except Exception as err:
-            translated = _translate_pymodbus_error(err, operation="writing", address=address)
-            if translated is None:
-                raise
-            raise translated from err
+                **self._slave_kwargs,
+            ),
+            operation="writing",
+            address=address,
+        )
         check_transport_response(result, address, operation="writing")
 
     def _require_client(self) -> AsyncModbusTcpClient:
@@ -487,19 +488,23 @@ class _PymodbusTransport:
             raise IdmConnectionError(f"Not connected to {self._host}:{self._port}")
         return self._client
 
-    async def _read(self, address: int, count: int, *, holding: bool) -> list[int]:
-        client = self._require_client()
-        kwargs: Any = {self._slave_param: self._slave_id}
+    async def _call_pymodbus(self, coro: Any, *, operation: str, address: int) -> Any:
         try:
-            if holding:
-                result = await client.read_holding_registers(address=address, count=count, **kwargs)
-            else:
-                result = await client.read_input_registers(address=address, count=count, **kwargs)
+            return await coro
         except Exception as err:
-            translated = _translate_pymodbus_error(err, operation="reading", address=address)
+            translated = _translate_pymodbus_error(err, operation=operation, address=address)
             if translated is None:
                 raise
             raise translated from err
+
+    async def _read(self, address: int, count: int, *, holding: bool) -> list[int]:
+        client = self._require_client()
+        coro = (
+            client.read_holding_registers(address=address, count=count, **self._slave_kwargs)
+            if holding
+            else client.read_input_registers(address=address, count=count, **self._slave_kwargs)
+        )
+        result = await self._call_pymodbus(coro, operation="reading", address=address)
         # The requested count is validated by the client (``_read_registers``)
         # for every transport alike, and as a device error on purpose: a short
         # or shifted batch answer makes the batch reader fall back to single

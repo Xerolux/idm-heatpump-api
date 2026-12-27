@@ -46,9 +46,10 @@ async def snapshot(client: IdmNavigator10WebClient, *, service: bool = False) ->
     report.update(truncated=tree.truncated, refused_pages=len(tree.unreachable))
     if tree.truncated:
         return report
+    all_items = tree.items()
     values: dict[str, float | int] = {}
     for name in NAMES + SERVICE_NAMES if service else NAMES:
-        matches = [item for item in tree.items() if item.name == name]
+        matches = [item for item in all_items if item.name == name]
         if len(matches) != 1 or matches[0].type not in ("hparam", "iparam"):
             continue
         key = matches[0].setting_id
