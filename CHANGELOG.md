@@ -22,6 +22,12 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.28.2] - 2026-12-28
+
+### Fixed
+
+- Register 90 `smart_grid_status` declares `255` as its no-value sentinel. A Navigator 10 with the utility lock program EVU002 enabled answers 255 on every poll; the validated poll rejected it as not_in_enum and dropped the register from each update (idm-heatpump-hass#894). The sentinel now passes like `variable_input`'s, consumers classify it as unused through `effective_sentinel_values`, and every other undocumented value stays rejected. Navigator 1.7's register 1523 is unchanged.
+
 ## [2.28.1] - 2026-12-27
 
 ### Fixed

@@ -24,7 +24,7 @@ documentation (as of 2025-06-18, software NAV10_20.23-903.iup / T_NAV10_20.23-13
 | 84 | `battery_discharge` | FLOAT | RW | kW |  |  |
 | 86 | `battery_soc` | INT16 | RW | % | 0..100 |  |
 | 88 | `pv_target_value` | FLOAT | RW | kW |  |  |
-| 90 | `smart_grid_status` | UCHAR | RO | - |  | 0=Red; 1=Yellow; 2=Green; 4=Supergreen |
+| 90 | `smart_grid_status` | UCHAR | RO | - |  | 0=Red; 1=Yellow; 2=Green; 4=Supergreen; 255 = no value (sentinel, seen while the utility lock program is enabled) |
 | 1000 | `outdoor_temp` | FLOAT | RO | °C |  |  |
 | 1002 | `outdoor_temp_avg` | FLOAT | RO | °C |  |  |
 | 1004 | `internal_message` | UINT16 | RO | - |  |  |

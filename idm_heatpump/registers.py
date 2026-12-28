@@ -202,6 +202,16 @@ def _system_registers() -> dict[str, RegisterDef]:
             name="smart_grid_status",
             enum_options=SMART_GRID_OPTIONS,
             # 0=Red, 1=Yellow, 2=Green, 4=Supergreen
+            # Field evidence (2026-12-28, idm-heatpump-hass#894): a Navigator 10
+            # (firmware T_NAV10_20.24-2612) answers 255, the UCHAR "no value"
+            # sentinel, for as long as the utility lock program EVU002 is
+            # enabled, with and without lock windows. The official table
+            # documents only the four traffic-light states; the lock itself is
+            # reported by register 1098 (evu_lock). Declared like
+            # variable_input's 255 so the validated poll passes it instead of
+            # rejecting it as not_in_enum on every read.
+            sentinel_values=(255,),
+            last_verified="2026-12-28",
         ),
         "variable_input": RegisterDef(
             address=1006,

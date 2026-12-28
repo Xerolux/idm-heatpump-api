@@ -231,6 +231,24 @@ classifying it as unused through `effective_sentinel_values`, and genuine
 out-of-table states (e.g. `2`) stay rejected. Navigator 1.7's map is
 untouched; the raw 0/1 neighbours keep no sentinel until evidence arrives.
 
+### Smart Grid status: 90 answers 255 under the utility lock program (2026-12-28)
+
+idm-heatpump-hass#894 reports a Navigator 10 (firmware
+`T_NAV10_20.24-2612-g4a01f6db0`) answering `255` at FC04 address 90 for as
+long as the utility lock program EVU002 is enabled, with and without lock
+windows; the validated poll rejected the value as not_in_enum and dropped the
+register from every update. The official table documents only the four
+traffic-light states (0 Red, 1 Yellow, 2 Green, 4 Supergreen), and iDM's
+technical guide 812184 (section 3.1) derives that traffic light from two
+digital inputs, an active utility lock included, which would read Red (0).
+`255` is therefore the UCHAR "unavailable data" sentinel the capture below
+recorded for 1006, 4001 and 1147, not a fifth state; the lock itself is
+reported by register 1098 (`evu_lock`). The register now declares
+`sentinel_values=(255,)`: the sentinel passes validation, consumers classify
+it as unused through `effective_sentinel_values`, and every other
+undocumented value (3, 5, 254) stays rejected. Navigator 1.7's word at 1523
+keeps its 0..3 range.
+
 ## Write safety
 
 ### Shared-family system mode: Holiday (2026-10-24)
