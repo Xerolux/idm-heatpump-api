@@ -8386,8 +8386,10 @@
           "Navigator 2.0",
           "Navigator Pro"
         ],
-        "sentinel_values": [],
-        "last_verified": null,
+        "sentinel_values": [
+          255
+        ],
+        "last_verified": "2026-12-28",
         "size": 1
       },
       "solar_charging_temp": {
@@ -17397,8 +17399,10 @@
           "Navigator 2.0",
           "Navigator Pro"
         ],
-        "sentinel_values": [],
-        "last_verified": null,
+        "sentinel_values": [
+          255
+        ],
+        "last_verified": "2026-12-28",
         "size": 1
       },
       "solar_charging_temp": {
@@ -32078,8 +32082,10 @@
           "Navigator 2.0",
           "Navigator Pro"
         ],
-        "sentinel_values": [],
-        "last_verified": null,
+        "sentinel_values": [
+          255
+        ],
+        "last_verified": "2026-12-28",
         "size": 1
       },
       "storage_temp": {
