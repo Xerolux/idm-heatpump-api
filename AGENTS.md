@@ -64,15 +64,24 @@ documented logical range overlaps at block boundaries.
   `2.0.0`. Use `version_mode=custom` and name it.
 - **One dispatch releases.** `release.yml` validates, bumps, tags, builds,
   creates the GitHub release and dispatches `publish.yml` itself at the end —
-  publishing needs no second dispatch. (The tag is pushed with
-  `GITHUB_TOKEN`, and GitHub starts no workflows for events that token
-  creates, which is why the dispatch exists at all. `publish.yml` still fires
-  on a manually pushed `v*` tag and can be dispatched by hand to re-run a
-  failed publish; it always builds exactly the named tag.) The version-bump
+  publishing needs no second dispatch. (A `GITHUB_TOKEN` tag does not trigger
+  a push workflow, so Release dispatches Publish itself. A manual release
+  tag pushed with the optional `RELEASE_TOKEN` starts the same publisher by
+  tag-push instead; no duplicate dispatch. `publish.yml` can be dispatched by
+  hand to recover a failed publish and verifies the exact named tag.) The version-bump
   commit lands through a pull request when the required status checks refuse
   the workflow's direct push; with the `RELEASE_TOKEN` secret set, CI runs on
   that pull request and auto-merge finishes it unattended. A GitHub release
   with assets is not proof the package is on PyPI — check PyPI itself.
+- **Automatic stable patch releases are deliberate.** Prepare the version,
+  changelog, compatibility evidence and `.github/release-ready.json` with
+  `{"version":"X.Y.Z"}` in a protected-main commit. The marker must change
+  in that commit and all five exact-SHA push checks must pass. No automatic
+  prerelease, minor or major bump. Do not create a marker during workflow-only
+  maintenance; it is a release request. The automatic path uses the existing
+  trusted PyPI `Publish` workflow and does not need a browser login or new PAT.
+  Verify the published tag, assets and PyPI before replying to issue authors
+  or updating the integration pin. See `docs/RELEASE_PROCESS.md`.
 - **Every release carries the support links.** They are part of the release body
   in `release.yml`; keep them in step with `.github/FUNDING.yml`. The same
   links are pinned at the top of `README.md` and `CHANGELOG.md` — when a

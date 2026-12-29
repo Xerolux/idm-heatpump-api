@@ -1,6 +1,17 @@
 name: Release
 
 on:
+  # Completing any release gate can be the last one. Only the exact prepared
+  # main push is eligible; do not treat a green unrelated commit as a release.
+  workflow_run:
+    workflows:
+      - Tests
+      - Security
+      - Sensitive data guard
+      - Deploy Docs to GitHub Pages
+      - Sync docs to GitHub Wiki
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version_mode:
@@ -22,10 +33,54 @@ permissions:
   contents: read
 
 jobs:
+  prepared:
+    # workflow_run is privileged, so limit it before checking out or running
+    # any code. A PR, a fork, a scheduled scan, or another branch is not a
+    # trusted source for a release.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'Xerolux/idm-heatpump-api' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.sha == github.event.workflow_run.head_sha
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.eligible.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Default checkout is the workflow's own SHA, not a ref supplied
+          # by workflow_run. The job-level guard above equates both SHAs,
+          # and the release gate verifies HEAD against the same source.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check prepared version and all main-push gates
+        id: eligible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python scripts/prepared_release.py --source "$SOURCE_SHA"
+
   validate:
+    needs: prepared
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' ||
+      (needs.prepared.result == 'success' && needs.prepared.outputs.version != ''))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -44,9 +99,18 @@ jobs:
           mypy idm_heatpump scripts
 
   release:
-    needs: validate
+    needs: [prepared, validate]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.validate.result == 'success' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && needs.prepared.result == 'success' &&
+      needs.prepared.outputs.version != ''))
+    # Only eligible release jobs contend for the mutation lock. Ordinary
+    # check completions cannot evict a pending manual publish.
+    concurrency:
+      group: api-release
+      cancel-in-progress: false
     permissions:
       contents: write
       # Opening and (with RELEASE_TOKEN) auto-merging the version-bump pull
@@ -77,6 +141,8 @@ jobs:
           # into Python code would be executed there.
           VERSION_MODE: ${{ github.event.inputs.version_mode }}
           CUSTOM_VERSION: ${{ github.event.inputs.custom_version }}
+          PREPARED_VERSION: ${{ needs.prepared.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           import os, re, sys
 
@@ -100,7 +166,11 @@ jobs:
           major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
           prerelease = m.group(4)
 
-          if mode == "custom":
+          if os.environ["EVENT_NAME"] == "workflow_run":
+              new_version = os.environ["PREPARED_VERSION"]
+              if prerelease or new_version != f"{major}.{minor}.{patch}":
+                  sys.exit("ERROR: prepared patch does not match the checked-out package version")
+          elif mode == "custom":
               if not custom:
                   print("ERROR: custom_version is empty")
                   sys.exit(1)
@@ -129,6 +199,8 @@ jobs:
         shell: python {0}
 
       - name: Bump version in pyproject.toml
+        # Already present in the tested prepared commit for an automatic release.
+        if: github.event_name == 'workflow_dispatch'
         run: |
           NEW="${{ steps.version.outputs.version }}"
           sed -i 's/^version = ".*"/version = "'"${NEW}"'"/' pyproject.toml
@@ -142,8 +214,20 @@ jobs:
         run: |
           NEW="${{ steps.version.outputs.version }}"
           grep -q "^version = \"${NEW}\"$" pyproject.toml
-          if git rev-parse "v${NEW}" >/dev/null 2>&1; then
-            echo "Tag v${NEW} already exists (idempotent re-run)"
+          if git rev-parse --verify "refs/tags/v${NEW}^{commit}" >/dev/null 2>&1; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+              echo "::error::The prepared patch tag already exists; refusing a second publication"
+              exit 1
+            fi
+            # A manual same-tree recovery is safe, but never attach artifacts
+            # from a different tree to an existing tag. Compare the candidate
+            # tree including the proposed version bump, without changing tags.
+            git add pyproject.toml
+            if [ "$(git write-tree)" != "$(git rev-parse "refs/tags/v${NEW}^{tree}")" ]; then
+              echo "::error::The existing tag does not match the proposed release tree"
+              exit 1
+            fi
+            echo "Tag v${NEW} already exists for the same tree (manual recovery)"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -277,32 +361,91 @@ jobs:
           print("with [pymodbus] extra: OK")
           PY
 
-      - name: Commit, tag and land the bump
+      - name: Recheck main, CI and publication state before tagging
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        # The write token can also see drafts. This is the final read-only
+        # gate before an immutable tag is created. Do not retry on failure.
+        run: python scripts/prepared_release.py --source "$SOURCE_SHA" --require
+
+      - name: Prepare the tag for the exact release tree
         if: steps.tagcheck.outputs.exists != 'true'
+        env:
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          NEW="${{ steps.version.outputs.version }}"
+          if [ "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]; then
+            echo "::error::Release checkout does not match the requested source SHA"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add pyproject.toml
+            if git diff --cached --quiet; then
+              echo "pyproject.toml already contains ${NEW}; no version commit needed"
+            else
+              git commit -m "chore: bump version to ${NEW}"
+            fi
+          else
+            # No version-bump commit or PR is needed: protected main already
+            # contains the prepared version, and this exact SHA passed CI.
+            if ! git diff --quiet || ! git diff --cached --quiet; then
+              echo "::error::Prepared source tree was modified after checkout"
+              exit 1
+            fi
+          fi
+          git tag "v${NEW}" "$(git rev-parse HEAD)"
+
+      - name: Push the immutable release tag
+        id: tagpush
+        if: steps.tagcheck.outputs.exists != 'true'
+        env:
+          # Automatic releases need no PAT. Preserve the existing optional
+          # RELEASE_TOKEN for manual releases, which may tag a new version-
+          # bump commit before it lands on protected main.
+          GH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || github.token }}
+          USE_RELEASE_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN != '' }}
+        run: |
+          NEW="${{ steps.version.outputs.version }}"
+          TAG="refs/tags/v${NEW}"
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            # Atomic create-only operation: a concurrent tag creation causes
+            # the POST to fail, including an already-existing identical ref.
+            PINNED="$(git rev-parse "${TAG}^{commit}")"
+            CREATED="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=${TAG}" -f "sha=${PINNED}" --jq '.ref + "|" + .object.sha')"
+            if [ "$CREATED" != "${TAG}|${PINNED}" ]; then
+              echo "::error::Tag API response did not confirm the intended ref and SHA"
+              exit 1
+            fi
+          else
+            gh auth setup-git
+            if ! git push origin "refs/tags/v${NEW}"; then
+              echo "::error::Could not push tag v${NEW}; no force or retry"
+              exit 1
+            fi
+          fi
+          # Tags written with the optional maintainer token already trigger
+          # Publish via its tag-push event. GITHUB_TOKEN writes do not, so
+          # exactly one explicit dispatch is necessary only in that case.
+          if [ "$USE_RELEASE_TOKEN" = true ]; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Land the manual version bump
+        if: github.event_name == 'workflow_dispatch' && steps.tagcheck.outputs.exists != 'true'
         working-directory: ${{ github.workspace }}
         env:
-          # RELEASE_TOKEN (a PAT with contents and pull-requests write) is
-          # optional: with it the bump pull request behaves like a human's,
-          # CI runs on it and auto-merge finishes the release unattended.
+          # Preserve the existing protected-main bump PR workflow and its
+          # optional maintainer token for manual releases.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           NEW="${{ steps.version.outputs.version }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add pyproject.toml
-          if git diff --cached --quiet; then
-            echo "pyproject.toml already contains ${NEW}; no version commit needed"
-          else
-            git commit -m "chore: bump version to ${NEW}"
-          fi
-          git tag "v${NEW}"
           gh auth setup-git
-          # The tag is not branch-protected: it goes out directly, and the
-          # GitHub release and the PyPI publish below build from that tree.
-          if ! git push origin "refs/tags/v${NEW}"; then
-            echo "::error::Could not push tag v${NEW}"
-            exit 1
-          fi
           # Required status checks on main refuse every push a workflow can
           # make - the built-in token can never satisfy them, and
           # enforce_admins extends that to maintainer tokens. Try the direct
@@ -336,10 +479,34 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Verify the remote tag is pinned to the intended commit
+        id: pinned
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          TAG="refs/tags/v${VERSION}"
+          PINNED="$(git rev-parse "${TAG}^{commit}")"
+          REMOTE="$(git ls-remote origin "$TAG" "${TAG}^{}" | awk -v ref="$TAG" '$2 == ref { oid=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : oid) }')"
+          if [ "$PINNED" != "$REMOTE" ]; then
+            echo "::error::Remote tag points to another commit; refusing release and PyPI publish"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ "$PINNED" != "$SOURCE_SHA" ]; then
+            echo "::error::Automatic release tag does not match the validated source SHA"
+            exit 1
+          fi
+          echo "sha=${PINNED}" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           tag_name: "v${{ steps.version.outputs.version }}"
+          target_commitish: ${{ steps.pinned.outputs.sha }}
+          # Automatic releases never replace existing assets. Preserve the
+          # manual same-tree recovery behavior for maintainers.
+          overwrite_files: ${{ github.event_name == 'workflow_dispatch' }}
+          fail_on_unmatched_files: ${{ github.event_name == 'workflow_run' }}
           # A prerelease must not become the repository's latest release, or
           # everyone landing on the releases page is pointed at a beta.
           prerelease: ${{ steps.version.outputs.is_prerelease }}
@@ -403,13 +570,18 @@ jobs:
             dist/*
 
       - name: Publish to PyPI
-        # Skipped when the tag already existed: that version is on PyPI, and
-        # re-uploading an identical version only produces a failure there.
-        # A publish that itself failed is re-run by dispatching publish.yml.
-        if: steps.tagcheck.outputs.exists != 'true'
+        # An existing tag requires explicit manual recovery, not a second
+        # automatic upload. A manual RELEASE_TOKEN tag push already starts
+        # Publish independently. The built-in token path must dispatch it.
+        if: steps.tagcheck.outputs.exists != 'true' && steps.tagpush.outputs.dispatch == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           NEW="${{ steps.version.outputs.version }}"
-          gh workflow run publish.yml -f "tag=v${NEW}"
+          gh workflow run publish.yml --ref main -f "tag=v${NEW}" -f "expected_sha=${{ steps.pinned.outputs.sha }}"
           echo "PyPI publish dispatched for v${NEW}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record tag-triggered PyPI publishing
+        if: steps.tagpush.outputs.dispatch == 'false'
+        run: |
+          echo "The manual maintainer-token tag push triggers Publish; check its result and actual PyPI availability." >> "$GITHUB_STEP_SUMMARY"

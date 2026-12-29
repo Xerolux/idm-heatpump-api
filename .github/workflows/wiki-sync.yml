@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/**'
       - '.github/workflows/wiki-sync.yml'
+      - '.github/release-ready.json'
   workflow_dispatch:
 
 permissions:

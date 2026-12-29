@@ -29,6 +29,57 @@ repositories change.
 5. Run integration CI and smoke tests.
 6. Publish the integration release.
 
+## Automatically publish an explicitly prepared stable bugfix
+
+The existing `Release` workflow may also start without a browser login or an
+extra access token, but only for a deliberately prepared stable patch on
+protected `main`. Ordinary green commits do **not** release anything.
+
+1. Prepare the fix, regression tests, substantive top `CHANGELOG.md` section,
+   compatibility-matrix entry and `pyproject.toml` version. The version must
+   be exactly the next patch after the newest stable tag (for example,
+   `2.28.3` after `2.28.2`). Use a manual release for a minor, major or prerelease,
+   or a promotion from a prerelease series.
+2. Add or update `.github/release-ready.json` in the same deliberate release
+   preparation commit, with exactly this data (substitute the actual version):
+
+   ```json
+   {"version":"2.28.3"}
+   ```
+
+   Land the prepared commit through the repository's existing branch protection.
+   The marker's version must change in the first-parent diff. A later unrelated
+   commit, whitespace-only edit, or stale marker does not start a release. If
+   `main` advances before publication, review the new tree and remove the old
+   marker before preparing the patch again. Do not retag an existing version.
+3. Wait for successful **push** runs of Tests (including the compatibility
+   matrix and HA contract), Security, Sensitive data guard, Deploy Docs to
+   GitHub Pages and Sync docs to GitHub Wiki for that exact SHA. A marker
+   change explicitly triggers both documentation workflows, regardless of
+   whether their normal paths changed. A PR run, old success, rerun failure,
+   different repository/branch or stale `main` SHA does not count.
+4. Release revalidates the package and documentation, rechecks all five
+   workflows, `main`, previous stable tag ancestry, existing tags/releases and
+   PyPI just before tagging. It tags **exactly** the tested commit, not a
+   later checkout of `main`. The already-merged version needs no new bump PR.
+   The automatic tag is created atomically with `GITHUB_TOKEN` (so no
+   duplicate tag-triggered publish and no overwrite of an existing ref),
+   then dispatches the existing trusted `publish.yml` on `main` with the tag
+   and expected commit SHA. The publisher verifies the remote tag before
+   building and again before uploading. It will not upload a version that is
+   already present on PyPI. The existing `pypi` environment, trusted publisher
+   identity and any environment approval remain in force.
+5. Verify the GitHub release assets, exact tag SHA, successful Publish run and
+   actual PyPI wheel/sdist availability before updating Home Assistant's pin.
+   If publishing fails after a tag was created, investigate and recover through
+   the existing manual release/Publish workflow as appropriate. Do not delete,
+   move, or re-create the tag automatically.
+
+Manual dispatch (`auto-patch`, `auto-minor`, `custom`) remains available as
+below. Do not manually dispatch a second release for an automatic version that
+is already running or published. The automatic path never creates a new
+credential, skips branch protection, or bypasses a failed or absent gate.
+
 ## Pre-Releases
 
 Use alpha, beta, or release-candidate releases when changing:
@@ -73,13 +124,14 @@ differ here.
 
 ### One dispatch releases; the bump lands through a pull request
 
-`release.yml` pushes the tag with `GITHUB_TOKEN`. **GitHub does not start
-workflows for events created by that token** — a deliberate guard against
-recursive runs — so the release dispatches `publish.yml` itself at the end:
-publishing needs no second dispatch. (`publish.yml` still triggers on a
-manually pushed `v*` tag and can be dispatched by hand to re-run a failed
-publish; either way it checks out exactly the named tag, never whatever
-`main` currently carries.)
+`release.yml` creates an automatic release tag with `GITHUB_TOKEN`, or uses
+that token for the manual workflow when no optional maintainer token is set.
+**GitHub does not start tag-push workflows for events created by that token**,
+so Release dispatches `publish.yml` itself at the end. Manual release tags
+pushed using the existing optional `RELEASE_TOKEN` start `publish.yml` through
+its tag-push event instead, not by a duplicate dispatch. `publish.yml` can
+still be dispatched by hand to recover a failure; it checks out the named
+tag and verifies its commit before building, never whatever `main` carries.
 
 The version-bump commit cannot be pushed to `main` directly: the required
 sensitive-data check refuses every push a workflow makes — the built-in token
@@ -90,9 +142,16 @@ tree, and carries the bump to `main` through a pull request:
 
 - With the optional **`RELEASE_TOKEN`** secret set (a PAT with contents and
   pull-requests write), CI runs on that pull request and auto-merge finishes
-  the release unattended.
+  the release unattended. This token also remains available for the manual
+  tag push, where the proposed bump commit may not yet be on `main`. That
+  tag push starts Publish directly; no second dispatch is made.
 - Without it, the pull request is green — the validate job ran the whole
   gate on exactly that tree — and waits for one maintainer merge.
+
+A manual recovery may reuse an existing tag only when its tree matches the
+proposed version-bumped source. It never mutates a tag. The publish workflow
+serializes a tag-push and dispatch for the same version and checks PyPI before
+an upload; no duplicate upload is attempted for a version already published.
 
 Check PyPI before calling a release done: a GitHub release with assets attached
 does not mean the package is installable. Note also that the PyPI JSON API
