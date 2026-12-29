@@ -149,6 +149,8 @@ def test_publish_builds_the_dispatched_tag_not_main() -> None:
     workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
 
     assert "ref: ${{ inputs.tag || github.ref }}" in workflow
+    assert workflow.index("name: Validate release tag") < workflow.index("name: Build package")
+    assert "name: Recheck the remote tag before publication" in workflow
 
 
 def test_ci_enforces_coverage_floor() -> None:

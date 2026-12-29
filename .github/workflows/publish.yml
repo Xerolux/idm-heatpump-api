@@ -15,13 +15,20 @@ on:
         description: "Release tag to publish (for example, v0.7.7)"
         required: true
         type: string
+      expected_sha:
+        description: "Expected tagged commit (provided by the release workflow)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: publish-${{ github.ref }}
+  # A manually pushed tag and a dispatch naming that same tag share the
+  # lock, even though the dispatch's workflow ref is main.
+  group: publish-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -33,10 +40,52 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # A dispatch names the tag; build exactly that tree, never whatever
-          # main currently carries - the version-bump pull request may not
-          # have landed yet. On a tag push github.ref is the tag itself.
+          # Dispatch names the tag, not a moving main branch. The release
+          # workflow also supplies an expected SHA, verified against checkout
+          # and the remote tag before executing any package build code.
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Validate release tag
+        id: validated_tag
+        env:
+          # The dispatched tag reaches the script through the environment: a
+          # ${{ }} interpolation would splice the input into the shell code.
+          RELEASE_TAG: ${{ github.event.inputs.tag }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            REF="$RELEASE_TAG"
+          else
+            REF="${GITHUB_REF_NAME}"
+          fi
+
+          # PEP 440, matching release.yml: v1.2.3, or a prerelease such as
+          # v2.0.0b1.  The old glob ended in "*", so it also accepted
+          # v2.0.0-beta.1 -- a tag that can never match pyproject.toml, because
+          # the build normalises that version to 2.0.0b1.
+          if ! printf '%s' "$REF" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$'; then
+            echo "Release tag must be PEP 440: v1.2.3, or a prerelease such as v2.0.0b1 / v2.0.0a1 / v2.0.0rc1. Got: $REF" >&2
+            exit 1
+          fi
+
+          VERSION="${REF#v}"
+          if ! grep -q "^version = \"${VERSION}\"$" pyproject.toml; then
+            echo "pyproject.toml version does not match ${REF}" >&2
+            exit 1
+          fi
+
+          TAG="refs/tags/${REF}"
+          REMOTE="$(git ls-remote origin "$TAG" "${TAG}^{}" | awk -v ref="$TAG" '$2 == ref { oid=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : oid) }')"
+          if [ "$(git rev-parse HEAD)" != "$REMOTE" ]; then
+            echo "Checked-out source differs from the remote tag" >&2
+            exit 1
+          fi
+          if [ -n "$EXPECTED_SHA" ] && [ "$EXPECTED_SHA" != "$REMOTE" ]; then
+            echo "Remote tag does not match the release workflow's validated source SHA" >&2
+            exit 1
+          fi
+          echo "sha=${REMOTE}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -92,32 +141,50 @@ jobs:
           print("with [pymodbus] extra: OK")
           PY
 
-      - name: Validate release tag
+      - name: Recheck the remote tag before publication
         env:
-          # The dispatched tag reaches the script through the environment: a
-          # ${{ }} interpolation would splice the input into the shell code.
-          RELEASE_TAG: ${{ github.event.inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          EXPECTED_SHA: ${{ steps.validated_tag.outputs.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            REF="$RELEASE_TAG"
-          else
-            REF="${GITHUB_REF_NAME}"
-          fi
-
-          # PEP 440, matching release.yml: v1.2.3, or a prerelease such as
-          # v2.0.0b1.  The old glob ended in "*", so it also accepted
-          # v2.0.0-beta.1 -- a tag that can never match pyproject.toml, because
-          # the build normalises that version to 2.0.0b1.
-          if ! printf '%s' "$REF" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$'; then
-            echo "Release tag must be PEP 440: v1.2.3, or a prerelease such as v2.0.0b1 / v2.0.0a1 / v2.0.0rc1. Got: $REF" >&2
+          TAG="refs/tags/${RELEASE_TAG}"
+          REMOTE="$(git ls-remote origin "$TAG" "${TAG}^{}" | awk -v ref="$TAG" '$2 == ref { oid=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : oid) }')"
+          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ] || [ "$REMOTE" != "$EXPECTED_SHA" ]; then
+            echo "Release source or remote tag changed during build; refusing upload" >&2
             exit 1
           fi
 
-          VERSION="${REF#v}"
-          if ! grep -q "^version = \"${VERSION}\"$" pyproject.toml; then
-            echo "pyproject.toml version does not match ${REF}" >&2
-            exit 1
-          fi
+      - name: Verify the version is not already on PyPI
+        id: availability
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          version = os.environ["RELEASE_TAG"].removeprefix("v")
+          request = Request(
+              f"https://pypi.org/pypi/idm-heatpump-api/{version}/json",
+              headers={"Accept": "application/json", "User-Agent": "idm-heatpump-api-publish"},
+          )
+          try:
+              with urlopen(request, timeout=20) as response:
+                  payload = json.load(response)
+          except HTTPError as err:
+              if err.code != 404:
+                  raise
+              exists = False
+          else:
+              if payload["info"]["version"] != version or not payload["urls"]:
+                  raise SystemExit("PyPI returned an incomplete or mismatched release; refusing upload")
+              exists = True
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              print(f"exists={str(exists).lower()}", file=handle)
+          if exists:
+              print("Version already exists on PyPI; no duplicate upload will be attempted.")
+          PY
 
       - name: Publish to PyPI
+        if: steps.availability.outputs.exists == 'false'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
