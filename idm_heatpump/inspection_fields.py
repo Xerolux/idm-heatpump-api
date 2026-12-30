@@ -162,8 +162,32 @@ ALLOWED_FIELDS: dict[str, frozenset[str]] = {
             "N2_QUICK_REDUCTION",
         ]
     ),
-    "N2_HEATING_CIRCUIT_B": frozenset(["N2_HEATING_CIRCUIT_SYSTEM"]),
-    "N2_HEATING_CIRCUIT_C": frozenset(["N2_HEATING_CIRCUIT_SYSTEM"]),
+    "N2_HEATING_CIRCUIT_B": frozenset(
+        [
+            "N2_HEATING_CIRCUIT_SYSTEM",
+            "N2_HC_B_MODE",
+            "N2_HC_ROOM_TEMP_HEATING",
+            "N2_HC_ROOM_TEMP_HEATING_ECO",
+            "N2_HC_HEATING_LIMIT",
+            "N2_HC_HEATING_SLOPE",
+            "N2_HC_B_PROGRAM",
+            "N2_HC_PARALLEL_TRANSLATION",
+            "N2_HC_ROOM_FACTOR",
+        ]
+    ),
+    "N2_HEATING_CIRCUIT_C": frozenset(
+        [
+            "N2_HEATING_CIRCUIT_SYSTEM",
+            "N2_HC_C_MODE",
+            "N2_HC_ROOM_TEMP_HEATING",
+            "N2_HC_ROOM_TEMP_HEATING_ECO",
+            "N2_HC_HEATING_LIMIT",
+            "N2_HC_HEATING_SLOPE",
+            "N2_HC_C_PROGRAM",
+            "N2_HC_PARALLEL_TRANSLATION",
+            "N2_HC_ADD_ON_TIME_HEATING",
+        ]
+    ),
     "N2_HEATING_CIRCUIT_D": frozenset(
         [
             "N2_HC_ADD_ON_TIME_HEATING",
@@ -190,9 +214,54 @@ ALLOWED_FIELDS: dict[str, frozenset[str]] = {
             "N2_QUICK_REDUCTION",
         ]
     ),
-    "N2_HEATING_CIRCUIT_E": frozenset(["N2_HEATING_CIRCUIT_SYSTEM"]),
-    "N2_HEATING_CIRCUIT_F": frozenset(["N2_HEATING_CIRCUIT_SYSTEM"]),
-    "N2_HEATING_CIRCUIT_G": frozenset(["N2_HEATING_CIRCUIT_SYSTEM"]),
+    "N2_HEATING_CIRCUIT_E": frozenset(
+        [
+            "N2_HEATING_CIRCUIT_SYSTEM",
+            "N2_HC_E_MODE",
+            "N2_HC_ROOM_TEMP_HEATING",
+            "N2_HC_ROOM_TEMP_HEATING_ECO",
+            "N2_HC_HEATING_LIMIT",
+            "N2_HC_HEATING_SLOPE",
+            "N2_HC_E_PROGRAM",
+            "N2_HC_PARALLEL_TRANSLATION",
+            "N2_HC_ROOM_FACTOR",
+            "N2_HC_ADD_ON_TIME_HEATING",
+            "N2_HC_ROOM_TEMP_COOLING_NORMAL",
+            "N2_HC_ROOM_TEMP_COOLING_ECO",
+            "N2_HC_DEWPOINT_GAP",
+            "N2_HC_COOLING_LIMIT",
+            "N2_HC_ADD_ON_TIME_COOLING",
+            "N2_HC_HYSTERESIS_ROOM_COOLING",
+        ]
+    ),
+    "N2_HEATING_CIRCUIT_F": frozenset(
+        [
+            "N2_HEATING_CIRCUIT_SYSTEM",
+            "N2_HC_F_MODE",
+            "N2_HC_ROOM_TEMP_HEATING",
+            "N2_HC_ROOM_TEMP_HEATING_ECO",
+            "N2_HC_HEATING_LIMIT",
+            "N2_HC_HEATING_SLOPE",
+            "N2_HC_F_PROGRAM",
+            "N2_HC_PARALLEL_TRANSLATION",
+            "N2_HC_ROOM_FACTOR",
+            "N2_HC_ADD_ON_TIME_HEATING",
+        ]
+    ),
+    "N2_HEATING_CIRCUIT_G": frozenset(
+        [
+            "N2_HEATING_CIRCUIT_SYSTEM",
+            "N2_HC_G_MODE",
+            "N2_HC_ROOM_TEMP_HEATING",
+            "N2_HC_ROOM_TEMP_HEATING_ECO",
+            "N2_HC_HEATING_LIMIT",
+            "N2_HC_HEATING_SLOPE",
+            "N2_HC_G_PROGRAM",
+            "N2_HC_PARALLEL_TRANSLATION",
+            "N2_HC_ROOM_FACTOR",
+            "N2_HC_ADD_ON_TIME_HEATING",
+        ]
+    ),
     "N2_HEAT_PUMP": frozenset(
         [
             "N2_AI_AIR_INTAKE_TEMP",

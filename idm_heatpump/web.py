@@ -3122,6 +3122,46 @@ class _ClosedWhileConnecting(Exception):
     """Internal signal: close() arrived while the Navigator 10 handshake was suspended."""
 
 
+# Captured page, parameter name, alias and wire type must agree. The numbers
+# for equipment choices are opaque codes, not a plant model or write contract.
+_OBSERVED_SETTINGS = {
+    ("N2_HOTWATER_CHARGE", "N2_HOTWATER_MIN_TEMP"): ("FW027", "int", 30, 70),
+    ("N2_HOTWATER_CHARGE", "N2_HOTWATER_MAX_TEMP"): ("FW028", "int", 30, 70),
+    ("N2_HEATING_CIRCUIT_C", "N2_HC_C_MODE"): ("HKC01", "chooselist", 0, 6),
+    ("N2_HEATING_CIRCUIT_C", "N2_HC_ROOM_TEMP_HEATING"): ("HKC04", "float", 15, 30),
+    ("N2_HEATING_CIRCUIT_C", "N2_HC_ROOM_TEMP_HEATING_ECO"): ("HKC05", "float", 10, 25),
+    ("N2_CONFIGURATION", "N2_HEAT_METER"): ("CF030", "chooselist", 0, 254),
+    ("N2_CONFIGURATION", "N2_COOLING_TYPE"): ("CF003", "chooselist", 0, 254),
+    ("N2_CONFIGURATION", "N2_HEAT_PUMP_TYPE"): ("CF110", "chooselist", 0, 65534),
+    ("N2_CONFIGURATION", "N2_ELECTRIC_METER"): ("SSYSSMZ", "bool", 0, 1),
+}
+
+
+def _observed_value(
+    raw: str, item: IdmWebSettingItem, rule: tuple[str, str, int, int]
+) -> float | None:
+    code, kind, low, high = rule
+    payload = json.loads(raw)
+    d = payload.get("settingDetail") if isinstance(payload, dict) else None
+    if not isinstance(d, dict) or (d.get("id"), d.get("name"), d.get("param"), d.get("type")) != (
+        item.setting_id,
+        item.name,
+        code,
+        kind,
+    ):
+        return None
+    value = d.get("value")
+    if kind == "bool":
+        return float(value) if isinstance(value, bool) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        return None
+    if kind != "float" and not isinstance(value, int):
+        return None
+    if kind in ("int", "float") and d.get("unit") != "N2_GRAD":
+        return None
+    return float(value)
+
+
 class IdmNavigator10WebClient:
     """Read-only async client for the Navigator 10 local WebSocket interface."""
 
@@ -3729,6 +3769,48 @@ class IdmNavigator10WebClient:
         if tree.complete:
             self._settings_tree = tree
         return tree
+
+    async def read_observed_settings(self) -> dict[str, float]:
+        """Read verified DHW, circuit C and equipment settings at the current level.
+
+        No sign-in elevation, write, model inference or interpretation of enum codes.
+        Missing, refused and ambiguous values are omitted.
+        """
+        tree = await self.read_settings_tree()
+        found: dict[str, list[tuple[IdmWebSettingItem, tuple[str, str, int, int]]]] = {}
+        ids: dict[str, int] = {}
+        for page in tree.pages:
+            for item in page.items:
+                ids[item.setting_id] = ids.get(item.setting_id, 0) + 1
+                rule = _OBSERVED_SETTINGS.get((page.name or "", item.name or ""))
+                if (
+                    rule
+                    and item.type == ("iparam" if rule[1] == "bool" else "hparam")
+                    and re.fullmatch("[0-9]+", item.setting_id)
+                ):
+                    found.setdefault(rule[0], []).append((item, rule))
+        result: dict[str, float] = {}
+        for code, choices in found.items():
+            item, rule = choices[0]
+            if len(choices) != 1 or ids[item.setting_id] != 1:
+                continue
+            raw = await self._send_json_and_receive_text(
+                {
+                    "controller": "setting",
+                    "command": "detail",
+                    "data": {"settingId": item.setting_id},
+                }
+            )
+            try:
+                value = _observed_value(raw, item, rule)
+            except (ValueError, RecursionError):
+                continue
+            if value is not None:
+                result[code] = value
+        if result.get("FW027", 0) > result.get("FW028", 100):
+            result.pop("FW027")
+            result.pop("FW028")
+        return result
 
     async def find_setting_item(
         self, name: str, *, max_pages: int = 100

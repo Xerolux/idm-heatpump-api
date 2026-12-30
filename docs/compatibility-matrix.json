@@ -534,6 +534,12 @@
       "hass_integration_version": "0.44.5",
       "status": "tested",
       "notes": "Smart Grid status (address 90) declares 255 as its no-value sentinel: a Navigator 10 with the utility lock program enabled answered 255 on every poll, which the validated poll rejected as not_in_enum (idm-heatpump-hass#894). The sentinel passes like variable_input's; every other undocumented value stays rejected. Navigator 1.7's register 1523 is unchanged. No write change."
+    },
+    {
+      "api_version": "2.29.0",
+      "hass_integration_version": "0.45.0",
+      "status": "tested",
+      "notes": "Read-only Navigator 10 charging, circuit C and equipment settings. No register map or write changes."
     }
   ]
 }
