@@ -540,6 +540,12 @@
       "hass_integration_version": "0.45.0",
       "status": "tested",
       "notes": "Read-only Navigator 10 charging, circuit C and equipment settings. No register map or write changes."
+    },
+    {
+      "api_version": "2.29.1",
+      "hass_integration_version": "0.45.2",
+      "status": "api-prepared",
+      "notes": "Read-only heat counter diagnostics and Navigator 2.0 Pro room regression coverage."
     }
   ]
 }
