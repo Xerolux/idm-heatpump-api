@@ -22,6 +22,13 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.29.1] - 2026-12-30
+
+### Fixed
+
+- Separate heating counter offsets from interval gains in the new optional heat_comparison.compare_heat diagnostic helper. Skip reset counters and undefined percentages. Keep all original readings unchanged.
+- Cover Navigator 2.0 with eleven Pro room records and mixed numeric and text limits.
+
 ## [2.29.0] - 2026-12-30
 
 ### Added
