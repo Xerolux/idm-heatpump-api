@@ -1205,3 +1205,13 @@ def test_1_7_power_meter_probe_fails_detection_on_an_endpoint_answer(code: int) 
 
     with pytest.raises(IdmConnectionError):
         asyncio.run(client.detect_model())
+
+
+def test_issue_139_raw_cascade_word_is_not_silently_byte_swapped() -> None:
+    client = IdmModbusClient("127.0.0.1")
+    info = navigator_17_model_info()
+    client.set_model_info(info)
+    register = get_register("cascade_mode", model_info=info)
+    assert register is not None and register.address == 1521
+    assert client.decode_value([256], register) == 256
+    assert register.max_val == 8

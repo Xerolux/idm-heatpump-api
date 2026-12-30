@@ -22,6 +22,14 @@ prerelease is `2.0.0b1`, not `2.0.0-beta.1` — see `docs/RELEASE_PROCESS.md`.
 Sections up to `1.0.3` are German; they stay as published, because a released
 changelog is history. Everything from `2.0.0b1` on is English.
 
+## [2.29.0] - 2026-12-30
+
+### Added
+
+- Navigator 10 read_observed_settings() returns FW027/FW028, HKC01/04/05 and four equipment codes when the connected session advertises verified matching parameters. No service login or write is performed.
+- Extend the inspection inventory for circuits B, C, E, F and G only where observed. Cooling additions apply to E.
+- Cover the Navigator 1.7 cascade-mode raw word 256 (#139) without silently changing the decoded byte order.
+
 ## [2.28.2] - 2026-12-28
 
 ### Fixed
